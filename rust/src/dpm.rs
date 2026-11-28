@@ -54,6 +54,11 @@ impl Inner {
     pub fn dpm_role(&self, id: &str) -> String {
         self.dpm_player_of(id).map(|p| p.lane.clone()).unwrap_or_default()
     }
+    /// Poste d'un Riot ID dans le lobby DPM (pour les parties personnalisées, où le jeu ne le donne pas).
+    pub fn dpm_lane_of(&self, name: &str, tag: &str) -> String {
+        let key = riot_key(name, tag);
+        self.live_lobby().and_then(|l| l.players.iter().find(|p| p.key == key)).map(|p| p.lane.clone()).unwrap_or_default()
+    }
     pub fn dpm_side(&self, id: &str) -> String {
         self.dpm_player_of(id).map(|p| p.side.clone()).unwrap_or_default()
     }

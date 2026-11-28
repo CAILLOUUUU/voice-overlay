@@ -10,7 +10,8 @@ An OBS overlay that shows who is in **your** Discord voice channel, and follows 
 - Switches channels with you, and hides when you're in none
 - Rename, reorder or hide people
 - Fully customizable look, with ready-made styles
-- League of Legends roles shown and sorted (Top, Jgl, Mid, ADC, Sup)
+- League of Legends roles shown and sorted, as text or with the game's icons
+- The champion being played replaces the avatar during champ select and the game
 - Several profiles at once, one per OBS scene
 - In French and English
 

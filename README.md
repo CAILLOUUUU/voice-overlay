@@ -10,7 +10,8 @@ Un overlay pour OBS qui affiche qui est dans **ton** salon vocal Discord, et qui
 - Change de salon avec toi, et disparaît quand tu n'es dans aucun
 - Renomme, réordonne ou masque des personnes
 - Style entièrement réglable, avec des styles prêts à l'emploi
-- Rôles League of Legends affichés et triés (Top, Jgl, Mid, ADC, Sup)
+- Rôles League of Legends affichés et triés, en texte ou avec les icônes du jeu
+- Le champion joué remplace l'avatar pendant la sélection et la partie
 - Plusieurs profils en même temps, un par scène OBS
 - En français et en anglais
 

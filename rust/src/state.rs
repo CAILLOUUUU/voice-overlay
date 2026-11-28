@@ -51,6 +51,12 @@ pub struct League {
     pub me: Option<RiotLink>,
     /// Dernier diagnostic de détection (pour « Copier le diagnostic »).
     pub note: String,
+    /// Ton équipe, pendant la sélection des champions ou la partie : rôle -> id du champion.
+    pub champs: HashMap<String, i64>,
+    /// Port et mot de passe du client League (pour lui demander les icônes des champions).
+    pub lcu: Option<(u16, String)>,
+    /// Icônes des champions déjà récupérées : id -> image PNG.
+    pub icons: HashMap<i64, Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -228,6 +234,21 @@ impl Inner {
         }
         self.league.roles.get(id).cloned().unwrap_or_default()
     }
+    /// Champion joué au rôle de cette personne dans ton équipe (sélection des champions ou partie).
+    pub fn champ_of(&self, id: &str) -> Option<i64> {
+        let role = self.role_of(id);
+        if role.is_empty() {
+            return None;
+        }
+        // Quelqu'un de l'équipe d'en face (d'après DPM) n'a pas le champion de ton équipe.
+        let side = self.dpm_side(id);
+        let mine = self.dpm.lobby.as_ref().map(|l| l.you_side.as_str()).unwrap_or("");
+        if !side.is_empty() && !mine.is_empty() && side != mine {
+            return None;
+        }
+        self.league.champs.get(&role).copied()
+    }
+
     pub fn role_of(&self, id: &str) -> String {
         match self.custom.get(id) {
             Some(c) if !c.role.is_empty() => c.role.clone(),
@@ -267,6 +288,7 @@ impl Inner {
                     "avatar": m.avatar, "deco": m.deco, "mute": m.mute, "deaf": m.deaf,
                     "realName": m.name, "hidden": c.hidden, "speaking": self.speaking.contains(&m.id),
                     "role": self.role_of(&m.id), "manualRole": c.role, "autoRole": self.auto_role(&m.id),
+                    "champ": self.champ_of(&m.id),
                     "riot": self.dpm.links.get(&m.id), "side": self.dpm_side(&m.id),
                 })
             })

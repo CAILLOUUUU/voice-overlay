@@ -57,6 +57,9 @@
     background: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
   }
   .role[hidden], body.noroles .role { display: none; }
+  /* Rôle en icône du jeu */
+  body.roleicon .role { padding: .2em; background: rgba(0, 0, 0, .55); color: var(--accent); line-height: 0; }
+  body.roleicon .role svg { display: block; width: calc(var(--size) * .42); height: calc(var(--size) * .42); }
   body.row .role { order: -1; }
 
   .tail { display: flex; align-items: center; justify-content: center; }
@@ -155,7 +158,15 @@
   const PREVIEW = p.has('preview');
   const PROFILE = p.get('profile');
   const INGAME = p.has('ingame'); // fenêtre par-dessus le jeu (ouverte par l'appli)
-  const ROLE_LABEL = { top: 'TOP', jungle: 'JGL', mid: 'MID', adc: 'ADC', support: 'SUP' }; // ?profile=… : quel profil d'overlay afficher (sinon le premier)
+  const ROLE_LABEL = { top: 'TOP', jungle: 'JGL', mid: 'MID', adc: 'ADC', support: 'SUP' };
+  // Icônes des rôles du jeu (couleur : « Couleur du rôle »)
+  const ROLE_ICON = {
+    top: '<svg viewBox="786 50 120 120" aria-hidden="true"><path d="M861 124L831 124L831 94L861 94L861 124Z" fill="currentColor" fill-opacity="0.35"/><path d="M890.055 53L789 53L789 154.055L811 132.055L811 74L869.055 74L890.055 53Z" fill="currentColor" fill-opacity="0.35"/><path d="M824.511 144L881 144L881 87.5112L903 65.5112L903 165L803.511 165L824.511 144Z" fill="currentColor" fill-opacity="0.35"/><path d="M890.055 53L789 53L789 154.055L811 132.055L811 74L869.055 74L890.055 53Z" fill="currentColor"/></svg>',
+    jungle: '<svg viewBox="33 46 125 125" aria-hidden="true"><path d="M104.5 106C106.9 110.8 108.167 117.333 108.5 120L114 107C113.667 106 113.2 102 114 94C114.8 86 124.667 59.3333 129.5 47C125.333 52.6667 116 65.5 112 71.5C108 77.5 101.333 90 98.5 95.5C99.5 97 102.1 101.2 104.5 106Z" fill="currentColor"/><path d="M121 143.5C118.2 145.9 114.5 150.167 113 152L112.5 137.5C113 135.5 114.3 130.5 115.5 126.5C116.7 122.5 120 114 126.5 102.5C128.167 100 132.9 93.7 136.5 90.5C140.1 87.3 146 83.5 151.5 80.5C144 89 145 88 138 100.5C132.302 110.675 131.333 126.667 131.5 136C129.167 137.5 123.8 141.1 121 143.5Z" fill="currentColor"/><path d="M101 135C101 154.2 97.6667 167 96 171C83.2 151.8 66.6667 139 60 135C59.5 129 58 115.1 56 107.5C54 99.9 44.5 86.3333 40 80.5C44.5 82.5 55.4 88.2 63 95C70.6 101.8 75.8333 112.5 77.5 117C77.5 112.333 77.2 100.4 76 90C74.8 79.6 65.8333 56.3333 61.5 46C65.3333 51.8333 73 61 79 71.5C83.1287 78.7252 101 111 101 135Z" fill="currentColor"/></svg>',
+    mid: '<svg viewBox="588 49 120 120" aria-hidden="true"><path d="M591 53H675.75L654.75 74H613V115.75L591 137.75V53Z" fill="currentColor" fill-opacity="0.35"/><path d="M620.312 165H705V80.3118L683 102.312V144H641.312L620.312 165Z" fill="currentColor" fill-opacity="0.35"/><path d="M705 71.2323L611.232 165H591V146.829L684.829 53H705V71.2323Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/></svg>',
+    adc: '<svg viewBox="201 49 120 120" aria-hidden="true"><path d="M246 94H276V124H246V94Z" fill="currentColor" fill-opacity="0.35"/><path d="M216.945 165H318V63.9448L296 85.9448V144H237.945L216.945 165Z" fill="currentColor" fill-opacity="0.35"/><path d="M282.489 74H226V130.489L204 152.489V53H303.489L282.489 74Z" fill="currentColor" fill-opacity="0.35"/><path d="M216.945 165H318V63.9448L296 85.9448V144H237.945L216.945 165Z" fill="currentColor"/></svg>',
+    support: '<svg viewBox="371 35 136 136" aria-hidden="true"><path d="M434 85.5L438.5 91.5L443.5 85.5L455.5 146.5L438.5 160L422.5 146.5L434 85.5Z" fill="currentColor"/><path d="M458.5 111L449.5 82L463 68.5L507 70C505 72.1667 499.9 76.7 495.5 79.5C491.1 82.3 485 85.5 479.5 86H468L479.5 102.5L458.5 111Z" fill="currentColor"/><path d="M438.5 78.5L418 55L422.5 46H455.5L459.5 55L438.5 78.5Z" fill="currentColor"/><path d="M427 82L415 70H371C372.667 71.3333 374 75.5 384 80.5C391.74 84.3699 398.167 86.1667 399.5 86H409.5L398 102.5L419.5 111L427 82Z" fill="currentColor"/></svg>',
+  }; // ?profile=… : quel profil d'overlay afficher (sinon le premier)
 
   function withOverrides(s) {
     s = { ...s };
@@ -196,6 +207,7 @@
     c.toggle('noname', !s.showNames);
     c.toggle('noicons', !s.showIcons);
     c.toggle('noroles', !s.showRoles);
+    c.toggle('roleicon', s.roleStyle === 'icon');
     c.toggle('nodeco', !s.showDecorations);
     c.toggle('dim', s.dimSilent);
     c.toggle('anim', s.animate);
@@ -281,14 +293,21 @@
         els.set(m.id, el);
       }
       const img = el.querySelector('.av');
-      if (img.getAttribute('src') !== m.avatar) img.src = m.avatar;
+      // Pendant la sélection des champions et la partie : le champion joué remplace l'avatar.
+      const champ = s.showChamps !== false && m.champ ? `/champ/${m.champ}.png` : null;
+      const want = champ && img.dataset.broken !== champ ? champ : m.avatar;
+      img.dataset.avatar = m.avatar;
+      if (img.getAttribute('src') !== want) img.src = want;
+      img.onerror = () => { if (img.getAttribute('src') !== img.dataset.avatar) { img.dataset.broken = img.getAttribute('src'); img.src = img.dataset.avatar; } };
+      el.classList.toggle('champ', want === champ);
       const deco = el.querySelector('.deco');
-      deco.hidden = !m.deco;
+      deco.hidden = !m.deco || want === champ;
       if (m.deco && deco.getAttribute('src') !== m.deco) deco.src = m.deco;
       el.querySelector('.name').textContent = m.name;
       const role = el.querySelector('.role');
       role.hidden = !m.role;
-      role.textContent = ROLE_LABEL[m.role] || '';
+      if (s.roleStyle === 'icon') { if (role.dataset.r !== 'i' + m.role) { role.innerHTML = ROLE_ICON[m.role] || ''; role.dataset.r = 'i' + m.role; } }
+      else if (role.dataset.r !== m.role) { role.textContent = ROLE_LABEL[m.role] || ''; role.dataset.r = m.role; }
       el.classList.toggle('speaking', !!m.speaking);
       el.classList.toggle('mute', m.mute && !m.deaf);
       el.classList.toggle('deaf', m.deaf);
