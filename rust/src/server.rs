@@ -165,8 +165,18 @@ fn is_local(h: &HeaderMap, port: u16) -> bool {
 /// L'extension Chrome (pont DPM) n'a le droit d'appeler que /api/dpm.
 fn is_extension(h: &HeaderMap, port: u16, allowed: &[String]) -> bool {
     let origin = h.get(header::ORIGIN).and_then(|v| v.to_str().ok()).unwrap_or("");
-    let Some(id) = origin.strip_prefix("chrome-extension://") else { return false };
-    host_ok(h, port) && id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)) && (allowed.is_empty() || allowed.iter().any(|a| a == id))
+    let id_ok = if let Some(id) = origin.strip_prefix("chrome-extension://") {
+        // Chrome, Edge, Brave, Opera : 32 lettres de a à p
+        id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)) && (allowed.is_empty() || allowed.iter().any(|a| a == id))
+    } else if let Some(id) = origin.strip_prefix("moz-extension://") {
+        // Firefox : identifiant aléatoire propre à chaque installation (UUID)
+        id.len() == 36
+            && id.bytes().enumerate().all(|(i, b)| if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() })
+            && (allowed.is_empty() || allowed.iter().any(|a| a == id))
+    } else {
+        false
+    };
+    host_ok(h, port) && id_ok
 }
 
 // ---------- Flux temps réel ----------
