@@ -30,7 +30,7 @@ Ajoute une source **Navigateur** avec le lien affiché dans les réglages (ongle
 
 ## Inhouses DPM
 
-Avec l'extension Chrome DPM, l'overlay récupère le rôle et l'équipe de chaque joueur de ton lobby [inhouse.dpm.lol](https://inhouse.dpm.lol), et relie tout seul chaque compte Discord à son Riot ID. Dans l'onglet « Personnes », clique sur **Relier** et colle l'adresse d'un de tes widgets de l'extension.
+Avec l'extension Chrome [DPM Inhouse Widgets](https://chromewebstore.google.com/detail/dpm-inhouse-widgets/khnimgnoiabllfkfmdmmpfnngdbcbjie), l'overlay récupère le rôle et l'équipe de chaque joueur de ton lobby [inhouse.dpm.lol](https://inhouse.dpm.lol), et relie tout seul chaque compte Discord à son Riot ID. Dans l'onglet « Personnes », clique sur **Relier** et colle l'adresse d'un de tes widgets de l'extension.
 
 La détection n'est pas parfaite : si un rôle est faux, choisis le bon à la main dans l'onglet « Personnes ».
 
@@ -47,3 +47,5 @@ L'onglet « En jeu » affiche ton vocal par-dessus League pendant tes parties. I
 ## Crédits
 
 Fait par Caillou, avec Claude. Version Rust par tbrowang. [Licence MIT](LICENSE) · [Licences des composants](LICENCES-TIERS.txt)
+
+Voice Overlay n'est pas approuvé par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne officiellement impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques déposées de Riot Games, Inc.

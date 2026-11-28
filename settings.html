@@ -88,6 +88,7 @@
   #dataPath { overflow-wrap: anywhere; }
   footer { text-align: center; color: var(--faint); font-size: 12.5px; padding: 0 0 28px; }
   footer a { color: var(--dim); }
+  footer .riot { display: inline-block; max-width: 640px; margin-top: 8px; font-size: 11px; line-height: 1.45; }
 
   /* ---------- Onglets ---------- */
   .ptabs { position: sticky; top: 0; z-index: 3; display: flex; gap: 4px; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 16px; padding-top: 14px; }
@@ -454,7 +455,7 @@
     </div>
   </div>
 </main>
-<footer><span id="ver"></span> · <a href="/licences" target="_blank" data-t="licences"></a></footer>
+<footer><span id="ver"></span> · <a href="/licences" target="_blank" data-t="licences"></a><br><small class="riot" data-t="riotLegal"></small></footer>
 
 <script>
   const $ = id => document.getElementById(id);
@@ -557,6 +558,7 @@
       quitLabel: 'Arrêter l\'overlay', quitHelp: 'Pour le relancer, rouvre l\'application.',
       preview: 'Aperçu · fond :', bgGame: 'Jeu', bgDark: 'Sombre', bgLight: 'Clair', bgGreen: 'Vert',
       licences: 'Licences des composants', version: 'Version',
+      riotLegal: 'Voice Overlay n\'est pas approuvé par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne officiellement impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques déposées de Riot Games, Inc.',
       secTitle: 'Titre', secLayout: 'Disposition', secContent: 'Contenu', secStyle: 'Style', secAdvanced: 'Avancé',
       showTitle: 'Afficher le titre', titleText: 'Texte du titre',
       titleHelp: '{salon} = nom du vocal, {nb} = nombre de personnes. Exemple : « INHOUSE · {salon} ({nb}) », ou un texte fixe.',
@@ -668,6 +670,7 @@
       quitLabel: 'Stop the overlay', quitHelp: 'To restart it, open the application again.',
       preview: 'Preview · background:', bgGame: 'Game', bgDark: 'Dark', bgLight: 'Light', bgGreen: 'Green',
       licences: 'Component licenses', version: 'Version',
+      riotLegal: 'Voice Overlay isn\'t endorsed by Riot Games and doesn\'t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.',
       secTitle: 'Title', secLayout: 'Layout', secContent: 'Content', secStyle: 'Style', secAdvanced: 'Advanced',
       showTitle: 'Show the title', titleText: 'Title text',
       titleHelp: '{salon} = voice channel name, {nb} = number of people. Example: "INHOUSE · {salon} ({nb})", or any fixed text.',

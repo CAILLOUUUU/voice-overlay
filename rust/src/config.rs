@@ -208,7 +208,7 @@ pub fn dpm_token_save(paths: &Paths, token: &str) {
     }
 }
 
-/// Adresse du serveur de l'extension DPM (préproduction pour l'instant).
+/// Adresse du serveur de l'extension DPM.
 /// Réglable par `dpmApi` dans config.json ou la variable VO_DPM_API.
 pub fn dpm_api(paths: &Paths) -> String {
     let from_cfg = read_json(&paths.config).and_then(|v| v.get("dpmApi").and_then(Value::as_str).map(String::from));
@@ -216,7 +216,7 @@ pub fn dpm_api(paths: &Paths) -> String {
         .ok()
         .or(from_cfg)
         .filter(|s| s.starts_with("https://") || s.starts_with("http://127.0.0.1"))
-        .unwrap_or_else(|| "https://pprod.dpmihw.marsub.dev".into())
+        .unwrap_or_else(|| "https://dpmihw.marsub.dev".into())
         .trim_end_matches('/')
         .to_string()
 }
