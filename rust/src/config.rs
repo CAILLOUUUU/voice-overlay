@@ -201,9 +201,7 @@ pub fn dpm_token_load(paths: &Paths) -> String {
 
 pub fn dpm_token_save(paths: &Paths, token: &str) {
     let file = paths.dir.join("dpm-token.txt");
-    if secret_set("dpm-token", token) {
-        let _ = std::fs::remove_file(file);
-    } else if token.is_empty() {
+    if secret_set("dpm-token", token) || token.is_empty() {
         let _ = std::fs::remove_file(file);
     } else if let Err(e) = std::fs::write(&file, token) {
         log::error!("Impossible d'enregistrer le jeton DPM : {e}");
