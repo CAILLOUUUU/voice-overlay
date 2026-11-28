@@ -29,7 +29,7 @@ Add a **Browser** source with the link shown in the settings ("Profile & OBS" ta
 
 ## DPM inhouses
 
-With the Chrome extension in the [`extension`](extension) folder, the overlay gets each player's role and team from your [inhouse.dpm.lol](https://inhouse.dpm.lol) lobby, and links each Discord account to its Riot ID on its own.
+With the DPM Chrome extension, the overlay gets each player's role and team from your [inhouse.dpm.lol](https://inhouse.dpm.lol) lobby, and links each Discord account to its Riot ID on its own. In the "People" tab, click **Link** and paste the address of one of your extension widgets.
 
 Detection isn't perfect: if a role is wrong, pick the right one by hand in the "People" tab.
 
@@ -39,7 +39,7 @@ The "In game" tab shows your voice channel on top of League during your games. I
 
 ## Good to know
 
-- Everything stays on your PC. The app only connects to Discord and GitHub (for updates).
+- Your settings stay on your PC. The app only connects to Discord, GitHub (for updates) and, if you linked it, the DPM extension's server.
 - It uses a Discord feature that is still in beta: if Discord changes it, the overlay may stop working.
 - If something goes wrong: "App" tab → **Copy diagnostics**, and send it with your question.
 

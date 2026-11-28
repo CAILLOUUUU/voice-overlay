@@ -385,6 +385,25 @@ async fn api(app: &Arc<App>, path: &str, method: Method, req: Request) -> Respon
             app.save_store();
             ok()
         }
+        // --- Pont DPM : jeton de widget de l'extension DPM (vide = retirer) ---
+        "/api/dpm-token" => {
+            let raw = s(&b, "token");
+            let token = if raw.trim().is_empty() {
+                String::new()
+            } else {
+                match crate::dpm::clean_dpm_token(&raw) {
+                    Some(t) => t,
+                    None => return err(400, m("Ce n'est pas un jeton de widget : colle l'adresse d'un widget de l'extension DPM (elle contient /w/…), ou juste le jeton (43 caractères).", "That's not a widget token: paste the address of a DPM extension widget (it contains /w/…), or just the token (43 characters).")),
+                }
+            };
+            crate::config::dpm_token_save(&app.paths, &token);
+            app.update(|i| {
+                i.dpm.server_token = token;
+                i.dpm.server_status.clear();
+                i.broadcast();
+            });
+            ok()
+        }
         // --- Overlay en jeu : activer, raccourci, placer, remettre à sa place de départ ---
         "/api/ingame" => {
             let hotkey = match b.get("hotkey").and_then(Value::as_str) {

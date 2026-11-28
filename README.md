@@ -29,7 +29,7 @@ Ajoute une source **Navigateur** avec le lien affiché dans les réglages (ongle
 
 ## Inhouses DPM
 
-Avec l'extension Chrome du dossier [`extension`](extension), l'overlay récupère le rôle et l'équipe de chaque joueur de ton lobby [inhouse.dpm.lol](https://inhouse.dpm.lol), et relie tout seul chaque compte Discord à son Riot ID.
+Avec l'extension Chrome DPM, l'overlay récupère le rôle et l'équipe de chaque joueur de ton lobby [inhouse.dpm.lol](https://inhouse.dpm.lol), et relie tout seul chaque compte Discord à son Riot ID. Dans l'onglet « Personnes », clique sur **Relier** et colle l'adresse d'un de tes widgets de l'extension.
 
 La détection n'est pas parfaite : si un rôle est faux, choisis le bon à la main dans l'onglet « Personnes ».
 
@@ -39,7 +39,7 @@ L'onglet « En jeu » affiche ton vocal par-dessus League pendant tes parties. I
 
 ## Bon à savoir
 
-- Tout reste sur ton PC. L'appli ne se connecte qu'à Discord et à GitHub (pour les mises à jour).
+- Tes réglages restent sur ton PC. L'appli ne se connecte qu'à Discord, à GitHub (pour les mises à jour) et, si tu l'as relié, au serveur de l'extension DPM.
 - Elle utilise une fonction de Discord encore en bêta : si Discord la change, l'overlay peut cesser de marcher.
 - En cas de souci : onglet « Application » → **Copier le diagnostic**, et envoie-le avec ta question.
 

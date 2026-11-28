@@ -86,6 +86,10 @@ pub struct Dpm {
     pub last_ping: i64,
     /// état « extension connectée » déjà envoyé aux pages
     pub ext_shown: bool,
+    /// Jeton de widget de l'extension DPM de Marso (lecture du lobby sur son serveur)
+    pub server_token: String,
+    /// "" (pas encore de réponse), "ok", "noLobby", "badToken", "offline"
+    pub server_status: String,
     /// liens oubliés à la main : « idDiscord|riotKey », pas recréés avant le prochain lobby
     pub blocked: HashSet<String>,
 }
