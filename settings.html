@@ -1204,7 +1204,10 @@
     $('dpmText').textContent = conn ? (srv === 'noLobby' && !d.lobby ? S.dpmWait : S.dpmOn)
       : srv === 'badToken' ? S.dpmBad : srv === 'offline' ? S.dpmOffline : d.serverSet ? S.dpmPending : S.dpmOff;
     dpmSet = !!d.serverSet;
+    // Pont direct par l'extension (sans jeton) : rien à relier, on ne propose pas de coller un jeton.
+    const direct = !!d.extension && !dpmSet;
     $('dpmEdit').textContent = dpmSet ? S.dpmChange : S.dpmLink;
+    $('dpmEdit').hidden = direct && !dpmOpen;
     $('dpmRemove').hidden = !dpmSet;
     $('dpmInstall').hidden = !!conn || dpmSet;
     if (srv === 'badToken' && !dpmOpen) { dpmOpen = true; $('dpmSetup').hidden = false; }
