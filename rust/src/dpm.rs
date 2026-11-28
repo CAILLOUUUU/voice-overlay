@@ -68,9 +68,9 @@ impl Inner {
         now_ms() - self.dpm.last_extension.max(self.dpm.last_ping) < 150_000
     }
 
-    /// Le pont marche : serveur de l'extension DPM joignable avec un jeton valide, ou notre extension.
+    /// Le pont marche : serveur de l'extension DPM joignable avec un jeton valide.
     pub fn dpm_connected(&self) -> bool {
-        matches!(self.dpm.server_status.as_str(), "ok" | "noLobby") || self.dpm_extension_connected()
+        !self.dpm.server_token.is_empty() && matches!(self.dpm.server_status.as_str(), "ok" | "noLobby")
     }
 
     /// Signal de l'extension : prévient les pages tout de suite si elle vient d'apparaître.

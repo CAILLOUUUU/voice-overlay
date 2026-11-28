@@ -1198,18 +1198,15 @@
     const d = s.dpm || {};
     $('leagueInfo').textContent = d.lobby ? S.dpmLobby(d.lobby.inVoice, d.lobby.players, d.lobby.linked)
       : (ls === 'game' ? S.leagueGame : ls === 'on' ? S.leagueOn : S.leagueOff);
-    const conn = d.connected ?? d.extension, srv = d.server || '';
+    const conn = !!d.connected, srv = d.server || '';
     $('dpmDot').classList.toggle('on', !!conn);
     $('dpmDot').classList.toggle('bad', !conn && (srv === 'badToken' || srv === 'offline'));
     $('dpmText').textContent = conn ? (srv === 'noLobby' && !d.lobby ? S.dpmWait : S.dpmOn)
       : srv === 'badToken' ? S.dpmBad : srv === 'offline' ? S.dpmOffline : d.serverSet ? S.dpmPending : S.dpmOff;
     dpmSet = !!d.serverSet;
-    // Pont direct par l'extension (sans jeton) : rien à relier, on ne propose pas de coller un jeton.
-    const direct = !!d.extension && !dpmSet;
     $('dpmEdit').textContent = dpmSet ? S.dpmChange : S.dpmLink;
-    $('dpmEdit').hidden = direct && !dpmOpen;
     $('dpmRemove').hidden = !dpmSet;
-    $('dpmInstall').hidden = !!conn || dpmSet;
+    $('dpmInstall').hidden = dpmSet;
     if (srv === 'badToken' && !dpmOpen) { dpmOpen = true; $('dpmSetup').hidden = false; }
     $('linksReset').textContent = S.linksReset(d.links || 0);
     $('linksReset').hidden = !d.links;
