@@ -17,7 +17,7 @@ Un overlay pour OBS qui affiche qui est dans **ton** salon vocal Discord, et qui
 
 ## Installation (Windows)
 
-1. Télécharge le dernier `Voice-Overlay-<version>.exe` dans [Releases](../../releases/latest).
+1. Télécharge [**Voice-Overlay.exe**](../../releases/latest/download/Voice-Overlay.exe) (dernière version).
 2. Ouvre Discord (l'appli, pas le site), puis lance le `.exe`.
    Si Windows affiche « Windows a protégé votre ordinateur », clique sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Suis l'assistant (environ 3 minutes, une seule fois), puis clique sur **Autoriser** dans Discord.

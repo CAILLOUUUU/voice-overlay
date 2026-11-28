@@ -133,6 +133,7 @@ fn main() {
     let inner = Inner::new(loaded, args.demo);
     let lang = inner.lang.clone();
     let app = App::new(inner, config, paths);
+    platform::refresh_autostart();
     let base = format!("http://localhost:{port}");
 
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio");

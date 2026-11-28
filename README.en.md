@@ -17,7 +17,7 @@ An OBS overlay that shows who is in **your** Discord voice channel, and follows 
 
 ## Install (Windows)
 
-1. Download the latest `Voice-Overlay-<version>.exe` from [Releases](../../releases/latest).
+1. Download [**Voice-Overlay.exe**](../../releases/latest/download/Voice-Overlay.exe) (latest version).
 2. Open the Discord app (not the website), then run the `.exe`.
    If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
 3. Follow the assistant (about 3 minutes, only once), then click **Authorize** in Discord.

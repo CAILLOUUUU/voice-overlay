@@ -63,12 +63,14 @@ pub fn parse_release(j: &Value, allowed_prefix: &str) -> Option<(String, String,
         return None;
     }
     let page = j["html_url"].as_str().unwrap_or("").to_string();
-    let wanted = format!("Voice-Overlay-{latest}.exe");
+    // Nom sans version depuis la 1.4.2 ; l'ancien nom reste accepté.
+    let versioned = format!("Voice-Overlay-{latest}.exe");
     let asset = j["assets"].as_array().into_iter().flatten().find_map(|a| {
         let url = a["browser_download_url"].as_str()?;
         // Empreinte calculée par GitHub : sans elle, pas d'installation automatique (le lien reste là).
         let sha = a["digest"].as_str()?.strip_prefix("sha256:")?.to_lowercase();
-        let ok = a["name"].as_str()? == wanted
+        let name = a["name"].as_str()?;
+        let ok = (name == "Voice-Overlay.exe" || name == versioned)
             && url.starts_with(allowed_prefix)
             && sha.len() == 64
             && sha.bytes().all(|b| b.is_ascii_hexdigit());
@@ -275,6 +277,8 @@ mod tests {
         assert!(parse_release(&other_host, PREFIX).unwrap().2.is_none());
         let no_digest = release("Voice-Overlay-2.0.0.exe", &format!("{PREFIX}x.exe"), None);
         assert!(parse_release(&no_digest, PREFIX).unwrap().2.is_none());
+        let plain = release("Voice-Overlay.exe", &format!("{PREFIX}v2.0.0/Voice-Overlay.exe"), Some(&sha));
+        assert!(parse_release(&plain, PREFIX).unwrap().2.is_some());
         let wrong_name = release("installer.exe", &format!("{PREFIX}x.exe"), Some(&sha));
         assert!(parse_release(&wrong_name, PREFIX).unwrap().2.is_none());
     }

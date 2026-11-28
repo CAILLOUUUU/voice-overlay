@@ -49,6 +49,18 @@ mod win {
             .is_ok()
     }
 
+    /// Lancement au démarrage activé mais .exe renommé ou déplacé : on remet le bon chemin.
+    pub fn refresh_autostart() {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let want = format!("\"{}\" --silent", exe.display());
+        let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_READ | KEY_WRITE) else { return };
+        if let Ok(cur) = key.get_value::<String, _>(RUN_NAME) {
+            if cur != want {
+                let _ = key.set_value(RUN_NAME, &want);
+            }
+        }
+    }
+
     pub fn set_autostart(on: bool) -> bool {
         let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_READ | KEY_WRITE) else { return false };
         if on {
@@ -65,6 +77,12 @@ pub fn autostart() -> bool {
     return win::autostart();
     #[cfg(not(windows))]
     false
+}
+
+/// Corrige le chemin du lancement au démarrage si le .exe a été renommé ou déplacé.
+pub fn refresh_autostart() {
+    #[cfg(windows)]
+    win::refresh_autostart();
 }
 
 pub fn set_autostart(on: bool) -> bool {
