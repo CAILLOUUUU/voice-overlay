@@ -21,6 +21,66 @@ pub struct Player {
     pub role: String,
 }
 
+/// Champion d'un joueur de ton équipe.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick {
+    pub puuid: String,
+    pub name: String,
+    pub tag: String,
+    /// Poste donné par le jeu (vide en partie personnalisée)
+    pub role: String,
+    pub champ: i64,
+}
+
+/// « game_character_displayname_MonkeyKing » -> « monkeyking »
+fn champ_alias(raw: &str) -> String {
+    raw.rsplit('_').next().unwrap_or("").to_lowercase()
+}
+
+/// Ton équipe en partie, d'après l'API du jeu.
+pub fn game_picks(list: &Value, me: &str, ids: &HashMap<String, i64>) -> Vec<Pick> {
+    let Some(a) = list.as_array() else { return vec![] };
+    let riot = |p: &Value| -> (String, String) {
+        let full = first(p, &["riotId", "summonerName"]);
+        match full.split_once('#') {
+            Some((n, t)) => (n.to_string(), t.to_string()),
+            None => (first(p, &["riotIdGameName", "summonerName"]).to_string(), s(p, "riotIdTagLine").to_string()),
+        }
+    };
+    let me_l = me.to_lowercase();
+    let my_team = a.iter().find(|p| {
+        let (n, t) = riot(p);
+        !me_l.is_empty() && (format!("{n}#{t}").to_lowercase() == me_l || n.to_lowercase() == me_l)
+    });
+    let Some(team) = my_team.map(|p| s(p, "team").to_string()) else { return vec![] };
+    a.iter()
+        .filter(|p| s(p, "team") == team)
+        .filter_map(|p| {
+            let champ = *ids.get(&champ_alias(s(p, "rawChampionName")))?;
+            let (name, tag) = riot(p);
+            Some(Pick { puuid: String::new(), name, tag, role: to_role(s(p, "position")).into(), champ })
+        })
+        .collect()
+}
+
+/// Ton équipe pendant la sélection des champions (champion verrouillé, sinon survolé).
+pub fn select_picks(session: &Value) -> Vec<Pick> {
+    let Some(a) = session.get("myTeam").and_then(Value::as_array) else { return vec![] };
+    a.iter()
+        .filter_map(|p| {
+            let id = |k: &str| p.get(k).and_then(Value::as_i64).filter(|x| *x > 0);
+            let champ = id("championId").or_else(|| id("championPickIntent"))?;
+            Some(Pick {
+                puuid: s(p, "puuid").into(),
+                name: s(p, "gameName").into(),
+                tag: s(p, "tagLine").into(),
+                role: to_role(s(p, "assignedPosition")).into(),
+                champ,
+            })
+        })
+        .collect()
+}
+
 pub fn to_role(v: &str) -> &'static str {
     let k: String = v.to_lowercase().chars().filter(char::is_ascii_lowercase).collect();
     match k.as_str() {
@@ -222,21 +282,47 @@ struct Reader {
     http: reqwest::Client,
     finder: Finder,
     names: HashMap<String, (String, String)>, // puuid -> (nom, tag)
+    /// Champions : nom interne en minuscules (« monkeyking ») -> id, lu une fois dans le client.
+    ids: HashMap<String, i64>,
+}
+
+/// Ce qu'une lecture du client et du jeu a trouvé.
+struct Read {
+    status: &'static str,
+    me: Option<RiotLink>,
+    players: Vec<Player>,
+    picks: Vec<Pick>,
+    lcu: Option<(u16, String)>,
 }
 
 impl Reader {
-    async fn read(&mut self, app: &App) -> (&'static str, Option<RiotLink>, Vec<Player>) {
+    /// Table des champions (nom interne -> id), demandée une seule fois au client.
+    async fn load_ids(&mut self, lock: &Lock) {
+        if !self.ids.is_empty() {
+            return;
+        }
+        let Some(Value::Array(a)) = local_get(&self.http, lock.port, "/lol-game-data/assets/v1/champion-summary.json", Some(&lock.password)).await else { return };
+        self.ids = a.iter().filter_map(|c| Some((s(c, "alias").to_lowercase(), c.get("id")?.as_i64().filter(|x| *x > 0)?))).collect();
+    }
+
+    async fn read(&mut self, app: &App) -> Read {
         let mut players = vec![];
         let mut me = None;
-        // 1. En partie : l'API du jeu donne les 10 joueurs avec leur rôle.
+        // 1. En partie : l'API du jeu donne les 10 joueurs avec leur rôle et leur champion.
         if let Some(live) = local_get(&self.http, 2999, "/liveclientdata/playerlist", None).await {
             if live.as_array().is_some_and(|a| !a.is_empty()) {
                 collect_players(&live, &mut players, 0);
-                return ("game", None, dedupe(players));
+                let lock = self.finder.lockfile();
+                if let Some(l) = &lock {
+                    self.load_ids(l).await;
+                }
+                let me_name = local_get(&self.http, 2999, "/liveclientdata/activeplayername", None).await;
+                let picks = game_picks(&live, me_name.as_ref().and_then(Value::as_str).unwrap_or(""), &self.ids);
+                return Read { status: "game", me: None, players: dedupe(players), picks, lcu: lock.map(|l| (l.port, l.password)) };
             }
         }
         // 2. Dans le client : salon de la partie, puis sélection des champions.
-        let Some(lock) = self.finder.lockfile() else { return ("off", None, vec![]) };
+        let Some(lock) = self.finder.lockfile() else { return Read { status: "off", me: None, players: vec![], picks: vec![], lcu: None } };
         let pw = Some(lock.password.as_str());
         let (lobby, session) = tokio::join!(
             local_get(&self.http, lock.port, "/lol-lobby/v2/lobby", pw),
@@ -270,10 +356,23 @@ impl Reader {
             p.name = n;
             p.tag = t;
         }
-        if std::env::var_os("VO_DEBUG").is_some() {
-            log::debug!("League : {players:?}");
+        let mut picks = session.as_ref().map(select_picks).unwrap_or_default();
+        // Sans poste donné par le jeu (partie perso), il faut le Riot ID pour retrouver le poste dans le lobby DPM.
+        for p in picks.iter_mut().filter(|p| p.name.is_empty() && !p.puuid.is_empty()) {
+            if !self.names.contains_key(&p.puuid) {
+                let path = format!("/lol-summoner/v2/summoners/puuid/{}", p.puuid.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', ""));
+                let v = local_get(&self.http, lock.port, &path, pw).await;
+                let n = v.map(|v| (first(&v, &["gameName", "displayName"]).to_string(), s(&v, "tagLine").to_string())).unwrap_or_default();
+                self.names.insert(p.puuid.clone(), n);
+            }
+            let (n, t) = self.names[&p.puuid].clone();
+            p.name = n;
+            p.tag = t;
         }
-        (status, me, dedupe(players))
+        if std::env::var_os("VO_DEBUG").is_some() {
+            log::debug!("League : {players:?} {picks:?}");
+        }
+        Read { status, me, players: dedupe(players), picks, lcu: Some((lock.port, lock.password)) }
     }
 }
 
@@ -299,9 +398,14 @@ pub async fn run(app: Arc<App>) {
         .no_proxy()
         .build()
         .expect("client HTTP");
-    let mut reader = Reader { http, finder: Finder { from_process: None, from_args: None, checked_at: None, sys: sysinfo::System::new(), last_note: String::new() }, names: HashMap::new() };
+    let mut reader = Reader {
+        http,
+        finder: Finder { from_process: None, from_args: None, checked_at: None, sys: sysinfo::System::new(), last_note: String::new() },
+        names: HashMap::new(),
+        ids: HashMap::new(),
+    };
     loop {
-        let (status, me, players) = reader.read(&app).await;
+        let Read { status, me, players, picks, lcu } = reader.read(&app).await;
         let note = reader.finder.last_note.clone();
         app.update(|i| {
             i.league.note = note;
@@ -319,7 +423,18 @@ pub async fn run(app: Arc<App>) {
             if !players.is_empty() {
                 i.league.roles = roles;
             }
-            if (!players.is_empty() && changed) || status_changed {
+            i.league.lcu = lcu;
+            // Champions de ton équipe par rôle : poste donné par le jeu, sinon par le lobby DPM (parties perso).
+            let mut champs = HashMap::new();
+            for p in &picks {
+                let role = if p.role.is_empty() { i.dpm_lane_of(&p.name, &p.tag) } else { p.role.clone() };
+                if !role.is_empty() {
+                    champs.insert(role, p.champ);
+                }
+            }
+            let champs_changed = champs != i.league.champs;
+            i.league.champs = champs;
+            if (!players.is_empty() && changed) || status_changed || champs_changed {
                 i.broadcast();
             }
         });
@@ -332,6 +447,28 @@ mod tests {
     use super::*;
     use crate::state::tests::{inner, member};
     use serde_json::json;
+
+    #[test]
+    fn picks_from_game_and_select() {
+        let ids: HashMap<String, i64> = [("monkeyking".to_string(), 62), ("ahri".to_string(), 103), ("zed".to_string(), 238)].into();
+        let live = json!([
+            { "riotId": "Caillou#EUW", "team": "ORDER", "position": "", "rawChampionName": "game_character_displayname_MonkeyKing" },
+            { "riotId": "Bally#777", "team": "ORDER", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Ahri" },
+            { "riotId": "Ennemi#EUW", "team": "CHAOS", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Zed" }
+        ]);
+        let p = game_picks(&live, "Caillou#EUW", &ids);
+        assert_eq!(p.len(), 2, "seulement ton équipe");
+        assert_eq!((p[0].champ, p[0].role.as_str(), p[0].name.as_str()), (62, "", "Caillou"));
+        assert_eq!((p[1].champ, p[1].role.as_str(), p[1].tag.as_str()), (103, "mid", "777"));
+        assert!(game_picks(&live, "", &ids).is_empty());
+        let sel = json!({ "myTeam": [
+            { "puuid": "a", "assignedPosition": "jungle", "championId": 0, "championPickIntent": 64 },
+            { "puuid": "b", "assignedPosition": "utility", "championId": 412, "championPickIntent": 0 },
+            { "puuid": "c", "assignedPosition": "top", "championId": 0, "championPickIntent": 0 }
+        ] });
+        let p = select_picks(&sel);
+        assert_eq!(p.iter().map(|x| (x.role.as_str(), x.champ)).collect::<Vec<_>>(), vec![("jungle", 64), ("support", 412)]);
+    }
 
     #[test]
     fn collects_from_nested_formats() {

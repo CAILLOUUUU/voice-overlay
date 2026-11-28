@@ -88,6 +88,7 @@
   #dataPath { overflow-wrap: anywhere; }
   footer { text-align: center; color: var(--faint); font-size: 12.5px; padding: 0 0 28px; }
   footer a { color: var(--dim); }
+  footer .riot { display: inline-block; max-width: 640px; margin-top: 8px; font-size: 11px; line-height: 1.45; }
 
   /* ---------- Onglets ---------- */
   .ptabs { position: sticky; top: 0; z-index: 3; display: flex; gap: 4px; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 16px; padding-top: 14px; }
@@ -103,7 +104,13 @@
   .dpmrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
   .dpmdot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); flex: none; }
   .dpmdot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-  #dpmHelp { font-weight: 500; font-size: 12.5px; }
+  .dpmdot.bad { background: var(--bad, #f7665e); }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--accent2); font: inherit; font-weight: 500; font-size: 12.5px; cursor: pointer; }
+  .linkbtn:hover { text-decoration: underline; }
+  .dpmsetup { margin: 4px 0 12px; }
+  .dpmsetup p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; }
+  .dpmsetup .inline { display: flex; gap: 8px; }
+  .dpmsetup input { flex: 1; min-width: 0; }
   .rolesnote { margin-top: 8px; font-size: 12.5px; }
   #leagueInfo:empty { display: none; }
   .empty { color: var(--dim); margin: 4px 0; padding: 22px; border: 1px dashed var(--line2); border-radius: 8px; text-align: center; }
@@ -341,7 +348,12 @@
 
     <div class="pane" id="pane-people" role="tabpanel" aria-labelledby="tab-people">
       <section>
-        <div class="dpmrow"><span class="dpmdot" id="dpmDot"></span><span id="dpmText"></span><a id="dpmHelp" href="https://github.com/CAILLOUUUU/voice-overlay/tree/main/extension" target="_blank" rel="noopener" data-t="dpmHelp" hidden></a></div>
+        <div class="dpmrow"><span class="dpmdot" id="dpmDot"></span><span id="dpmText"></span><button class="linkbtn" id="dpmEdit"></button><a class="linkbtn" id="dpmInstall" href="https://chromewebstore.google.com/detail/dpm-inhouse-widgets/khnimgnoiabllfkfmdmmpfnngdbcbjie" target="_blank" rel="noopener" data-t="dpmInstall" hidden></a></div>
+        <div class="dpmsetup" id="dpmSetup" hidden>
+          <p class="muted" data-t="dpmTokenHelp"></p>
+          <div class="inline"><input type="password" id="dpmToken" autocomplete="off" spellcheck="false"><button class="primary" id="dpmSave" data-t="dpmSave"></button><button class="ghost danger" id="dpmRemove" data-t="dpmRemove"></button></div>
+          <p class="err" id="dpmMsg"></p>
+        </div>
         <p class="muted" id="leagueInfo"></p>
         <p class="empty" id="peopleEmpty" data-t="peopleEmpty"></p>
         <div id="people"></div>
@@ -443,7 +455,7 @@
     </div>
   </div>
 </main>
-<footer><span id="ver"></span> · <a href="/licences" target="_blank" data-t="licences"></a></footer>
+<footer><span id="ver"></span> · <a href="/licences" target="_blank" data-t="licences"></a><br><small class="riot" data-t="riotLegal"></small></footer>
 
 <script>
   const $ = id => document.getElementById(id);
@@ -527,7 +539,11 @@
       leagueOff: 'Client League fermé : choisis les rôles à la main, ou ouvre League pour les détecter.',
       dpmLobby: (v, n, l) => `Lobby DPM reçu : ${v}/${n} dans le vocal, ${l} relié(s) à Discord.`,
       dpmWaiting: 'Pont DPM actif : en attente d\'un lobby.',
-      dpmOn: 'Pont DPM connecté', dpmOff: 'Pont DPM non détecté', dpmHelp: 'Installer l\'extension ↗',
+      dpmOn: 'Pont DPM connecté', dpmWait: 'Pont DPM connecté · en attente d\'une partie', dpmOff: 'Pont DPM non relié',
+      dpmPending: 'Connexion au serveur DPM…', dpmBad: 'Jeton DPM refusé (il a peut-être été régénéré)', dpmOffline: 'Serveur DPM injoignable',
+      dpmLink: 'Relier', dpmChange: 'Changer le jeton', dpmInstall: 'Installer l\'extension ↗', dpmSave: 'Relier', dpmRemove: 'Retirer',
+      dpmTokenHelp: 'Dans l\'extension DPM, ouvre la page des widgets OBS et copie l\'adresse d\'un widget (elle contient /w/…), puis colle-la ici. L\'appli lira ton lobby sur le serveur de l\'extension : garde l\'onglet du lobby ouvert sur inhouse.dpm.lol.',
+      dpmTokenPh: 'Adresse d\'un widget ou jeton',
       rolesNote: 'La détection automatique des rôles (DPM et League) n\'est pas parfaite : si un rôle est mal attribué, choisis le bon dans le menu de la personne. Un rôle choisi à la main passe toujours avant la détection.',
       linksReset: n => `Oublier les liens Discord ↔ League (${n})`, unlink: 'oublier',
       linksWhy: n => `Pendant tes lobbies inhouse.dpm.lol, l'appli apprend quel compte Discord correspond à quel Riot ID (${n} lien${n > 1 ? 's' : ''} pour l'instant). C'est ce qui lui permet de mettre le bon rôle à chacun dès la game suivante. Si tu les oublies, elle devra tout réapprendre au prochain lobby. Tes renommages, ton ordre et les rôles choisis à la main ne changent pas.`,
@@ -542,12 +558,13 @@
       quitLabel: 'Arrêter l\'overlay', quitHelp: 'Pour le relancer, rouvre l\'application.',
       preview: 'Aperçu · fond :', bgGame: 'Jeu', bgDark: 'Sombre', bgLight: 'Clair', bgGreen: 'Vert',
       licences: 'Licences des composants', version: 'Version',
+      riotLegal: 'Voice Overlay n\'est pas approuvé par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne officiellement impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques déposées de Riot Games, Inc.',
       secTitle: 'Titre', secLayout: 'Disposition', secContent: 'Contenu', secStyle: 'Style', secAdvanced: 'Avancé',
       showTitle: 'Afficher le titre', titleText: 'Texte du titre',
       titleHelp: '{salon} = nom du vocal, {nb} = nombre de personnes. Exemple : « INHOUSE · {salon} ({nb}) », ou un texte fixe.',
       layout: 'Sens', column: 'Liste verticale', row: 'En ligne (horizontal)', align: 'Alignement', left: 'À gauche', right: 'À droite',
       size: 'Taille des avatars', gap: 'Espacement', shape: 'Forme des avatars', circle: 'Rond', rounded: 'Carré arrondi', square: 'Carré',
-      showNames: 'Afficher les pseudos', showIcons: 'Icônes micro coupé / sourd', showDecorations: 'Décorations d\'avatar Discord', showRoles: 'Rôles League of Legends',
+      showNames: 'Afficher les pseudos', showIcons: 'Icônes micro coupé / sourd', showDecorations: 'Décorations d\'avatar Discord', showRoles: 'Rôles League of Legends', roleStyle: 'Style des rôles', roleText: 'Texte (TOP, JGL…)', roleIcon: 'Icônes du jeu', showChamps: 'Champion à la place de l\'avatar (sélection et partie)',
       hideSelf: 'Me cacher de la liste', speakingOnly: 'Seulement ceux qui parlent', dimSilent: 'Estomper ceux qui ne parlent pas',
       effect: 'Effet quand quelqu\'un parle', ring: 'Contour', glow: 'Halo lumineux', bounce: 'Rebond',
       speakColor: 'Couleur « parle »', accentColor: 'Couleur du rôle', textColor: 'Couleur du texte', bgColor: 'Couleur de fond',
@@ -634,7 +651,11 @@
       leagueOff: 'League client closed: pick roles by hand, or open League to detect them.',
       dpmLobby: (v, n, l) => `DPM lobby received: ${v}/${n} in voice, ${l} linked to Discord.`,
       dpmWaiting: 'DPM bridge active: waiting for a lobby.',
-      dpmOn: 'DPM bridge connected', dpmOff: 'DPM bridge not detected', dpmHelp: 'Install the extension ↗',
+      dpmOn: 'DPM bridge connected', dpmWait: 'DPM bridge connected · waiting for a game', dpmOff: 'DPM bridge not linked',
+      dpmPending: 'Connecting to the DPM server…', dpmBad: 'DPM token refused (it may have been regenerated)', dpmOffline: 'DPM server unreachable',
+      dpmLink: 'Link', dpmChange: 'Change token', dpmInstall: 'Install the extension ↗', dpmSave: 'Link', dpmRemove: 'Remove',
+      dpmTokenHelp: 'In the DPM extension, open the OBS widgets page and copy the address of a widget (it contains /w/…), then paste it here. The app will read your lobby from the extension\'s server: keep the lobby tab open on inhouse.dpm.lol.',
+      dpmTokenPh: 'Widget address or token',
       rolesNote: 'Automatic role detection (DPM and League) isn\'t perfect: if a role is wrong, pick the right one in the person\'s menu. A role picked by hand always wins over detection.',
       linksReset: n => `Forget Discord ↔ League links (${n})`, unlink: 'forget',
       linksWhy: n => `During your inhouse.dpm.lol lobbies, the app learns which Discord account matches which Riot ID (${n} link${n > 1 ? 's' : ''} so far). That's how it gives everyone the right role from the next game on. If you forget them, it will have to learn them again at the next lobby. Your renames, your order and the roles you picked by hand don't change.`,
@@ -649,12 +670,13 @@
       quitLabel: 'Stop the overlay', quitHelp: 'To restart it, open the application again.',
       preview: 'Preview · background:', bgGame: 'Game', bgDark: 'Dark', bgLight: 'Light', bgGreen: 'Green',
       licences: 'Component licenses', version: 'Version',
+      riotLegal: 'Voice Overlay isn\'t endorsed by Riot Games and doesn\'t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.',
       secTitle: 'Title', secLayout: 'Layout', secContent: 'Content', secStyle: 'Style', secAdvanced: 'Advanced',
       showTitle: 'Show the title', titleText: 'Title text',
       titleHelp: '{salon} = voice channel name, {nb} = number of people. Example: "INHOUSE · {salon} ({nb})", or any fixed text.',
       layout: 'Direction', column: 'Vertical list', row: 'In a row (horizontal)', align: 'Alignment', left: 'Left', right: 'Right',
       size: 'Avatar size', gap: 'Spacing', shape: 'Avatar shape', circle: 'Round', rounded: 'Rounded square', square: 'Square',
-      showNames: 'Show names', showIcons: 'Muted / deafened icons', showDecorations: 'Discord avatar decorations', showRoles: 'League of Legends roles',
+      showNames: 'Show names', showIcons: 'Muted / deafened icons', showDecorations: 'Discord avatar decorations', showRoles: 'League of Legends roles', roleStyle: 'Role style', roleText: 'Text (TOP, JGL…)', roleIcon: 'Game icons', showChamps: 'Champion instead of avatar (champ select and game)',
       hideSelf: 'Hide me from the list', speakingOnly: 'Only people speaking', dimSilent: 'Dim people who aren\'t speaking',
       effect: 'Effect when someone speaks', ring: 'Outline', glow: 'Glow', bounce: 'Bounce',
       speakColor: 'Speaking color', accentColor: 'Role color', textColor: 'Text color', bgColor: 'Background color',
@@ -691,6 +713,8 @@
       { k: 'showIcons', t: 'bool', label: S.showIcons },
       { k: 'showDecorations', t: 'bool', label: S.showDecorations },
       { k: 'showRoles', t: 'bool', label: S.showRoles },
+      { k: 'roleStyle', t: 'select', label: S.roleStyle, opts: { text: S.roleText, icon: S.roleIcon } },
+      { k: 'showChamps', t: 'bool', label: S.showChamps },
       { k: 'hideSelf', t: 'bool', label: S.hideSelf },
       { k: 'speakingOnly', t: 'bool', label: S.speakingOnly },
       { k: 'dimSilent', t: 'bool', label: S.dimSilent },
@@ -714,7 +738,7 @@
   // ---------- Réglages ----------
   const SYSTEM_FONTS = ['Segoe UI', 'Arial', 'Verdana', 'Trebuchet MS', 'Georgia', 'Impact', 'Consolas', 'Comic Sans MS', 'Bahnschrift'];
   let settings = {}, defaults = {}, saveTimer, saveFlush = null;
-  let profiles = [], cur = null, port = 47474, linksCount = 0;
+  let profiles = [], cur = null, port = 47474, linksCount = 0, dpmSet = false, dpmOpen = false;
   let files = { builtinFonts: [], fonts: [] };
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   const loadFiles = async () => (files = await (await fetch('/api/files')).json());
@@ -1174,9 +1198,16 @@
     const d = s.dpm || {};
     $('leagueInfo').textContent = d.lobby ? S.dpmLobby(d.lobby.inVoice, d.lobby.players, d.lobby.linked)
       : (ls === 'game' ? S.leagueGame : ls === 'on' ? S.leagueOn : S.leagueOff);
-    $('dpmDot').classList.toggle('on', !!d.extension);
-    $('dpmText').textContent = d.extension ? S.dpmOn : S.dpmOff;
-    $('dpmHelp').hidden = !!d.extension;
+    const conn = d.connected ?? d.extension, srv = d.server || '';
+    $('dpmDot').classList.toggle('on', !!conn);
+    $('dpmDot').classList.toggle('bad', !conn && (srv === 'badToken' || srv === 'offline'));
+    $('dpmText').textContent = conn ? (srv === 'noLobby' && !d.lobby ? S.dpmWait : S.dpmOn)
+      : srv === 'badToken' ? S.dpmBad : srv === 'offline' ? S.dpmOffline : d.serverSet ? S.dpmPending : S.dpmOff;
+    dpmSet = !!d.serverSet;
+    $('dpmEdit').textContent = dpmSet ? S.dpmChange : S.dpmLink;
+    $('dpmRemove').hidden = !dpmSet;
+    $('dpmInstall').hidden = !!conn || dpmSet;
+    if (srv === 'badToken' && !dpmOpen) { dpmOpen = true; $('dpmSetup').hidden = false; }
     $('linksReset').textContent = S.linksReset(d.links || 0);
     $('linksReset').hidden = !d.links;
     linksCount = d.links || 0;
@@ -1430,6 +1461,20 @@
     confirmTwice($('peopleReset'), () => S.peopleReset, () => S.resetConfirm, () => post('/api/people-reset'));
     $('linksReset').onclick = () => { $('linksWhy').textContent = S.linksWhy(linksCount); $('linksAsk').hidden = false; $('linksNo').focus(); };
     $('linksNo').onclick = () => { $('linksAsk').hidden = true; };
+    $('dpmToken').placeholder = S.dpmTokenPh;
+    $('dpmEdit').onclick = () => { dpmOpen = $('dpmSetup').hidden; $('dpmSetup').hidden = !dpmOpen; if (dpmOpen) $('dpmToken').focus(); };
+    const dpmSend = async token => {
+      $('dpmMsg').textContent = '';
+      const r = await post('/api/dpm-token', { token });
+      const j = await r.json().catch(() => ({}));
+      if (j.error) { $('dpmMsg').textContent = msg(j.error); return; }
+      $('dpmToken').value = '';
+      dpmOpen = false;
+      $('dpmSetup').hidden = true;
+    };
+    $('dpmSave').onclick = () => { if ($('dpmToken').value.trim()) dpmSend($('dpmToken').value); };
+    $('dpmToken').onkeydown = e => { if (e.key === 'Enter') $('dpmSave').click(); };
+    $('dpmRemove').onclick = () => dpmSend('');
     $('linksYes').onclick = () => { $('linksAsk').hidden = true; post('/api/dpm-forget', {}); };
     $('forgetSel').onchange = () => post('/api/people-forget', { minutes: Number($('forgetSel').value) });
     $('dataBtn').onclick = () => post('/api/open-data');

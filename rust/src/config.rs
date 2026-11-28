@@ -191,6 +191,36 @@ pub fn secret_set(name: &str, value: &str) -> bool {
     }
 }
 
+/// Jeton de widget DPM : coffre si possible, sinon `dpm-token.txt` dans le dossier des données.
+pub fn dpm_token_load(paths: &Paths) -> String {
+    if let Some(t) = secret_get("dpm-token") {
+        return t;
+    }
+    std::fs::read_to_string(paths.dir.join("dpm-token.txt")).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+pub fn dpm_token_save(paths: &Paths, token: &str) {
+    let file = paths.dir.join("dpm-token.txt");
+    if secret_set("dpm-token", token) || token.is_empty() {
+        let _ = std::fs::remove_file(file);
+    } else if let Err(e) = std::fs::write(&file, token) {
+        log::error!("Impossible d'enregistrer le jeton DPM : {e}");
+    }
+}
+
+/// Adresse du serveur de l'extension DPM.
+/// Réglable par `dpmApi` dans config.json ou la variable VO_DPM_API.
+pub fn dpm_api(paths: &Paths) -> String {
+    let from_cfg = read_json(&paths.config).and_then(|v| v.get("dpmApi").and_then(Value::as_str).map(String::from));
+    std::env::var("VO_DPM_API")
+        .ok()
+        .or(from_cfg)
+        .filter(|s| s.starts_with("https://") || s.starts_with("http://127.0.0.1"))
+        .unwrap_or_else(|| "https://dpmihw.marsub.dev".into())
+        .trim_end_matches('/')
+        .to_string()
+}
+
 /// Jeton Discord : coffre si possible, sinon token.json.
 pub fn token_load(paths: &Paths) -> Option<Value> {
     if let Some(v) = secret_get("discord-token").and_then(|s| serde_json::from_str(&s).ok()) {

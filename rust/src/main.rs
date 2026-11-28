@@ -190,6 +190,9 @@ fn main() {
     rt.spawn(app.clone().people_saver());
     rt.spawn(app.clone().pruner());
     rt.spawn(updater::check_loop(app.clone()));
+    let dpm_token = config::dpm_token_load(&app.paths);
+    app.update(|i| i.dpm.server_token = dpm_token);
+    rt.spawn(dpm::server_loop(app.clone()));
     if args.after_update {
         log::info!("Mise à jour terminée : version {VERSION}.");
     }

@@ -14,6 +14,8 @@ pub fn defaults() -> Map<String, Value> {
     let v = json!({
         "showDecorations": true,
         "showRoles": true,
+        "roleStyle": "icon",
+        "showChamps": true,
         "showTitle": true,
         "titleText": "{salon}",
         "layout": "column",

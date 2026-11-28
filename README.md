@@ -10,7 +10,8 @@ Un overlay pour OBS qui affiche qui est dans **ton** salon vocal Discord, et qui
 - Change de salon avec toi, et disparaît quand tu n'es dans aucun
 - Renomme, réordonne ou masque des personnes
 - Style entièrement réglable, avec des styles prêts à l'emploi
-- Rôles League of Legends affichés et triés (Top, Jgl, Mid, ADC, Sup)
+- Rôles League of Legends affichés et triés, en texte ou avec les icônes du jeu
+- Le champion joué remplace l'avatar pendant la sélection et la partie
 - Plusieurs profils en même temps, un par scène OBS
 - En français et en anglais
 
@@ -29,7 +30,7 @@ Ajoute une source **Navigateur** avec le lien affiché dans les réglages (ongle
 
 ## Inhouses DPM
 
-Avec l'extension Chrome du dossier [`extension`](extension), l'overlay récupère le rôle et l'équipe de chaque joueur de ton lobby [inhouse.dpm.lol](https://inhouse.dpm.lol), et relie tout seul chaque compte Discord à son Riot ID.
+Avec l'extension Chrome [DPM Inhouse Widgets](https://chromewebstore.google.com/detail/dpm-inhouse-widgets/khnimgnoiabllfkfmdmmpfnngdbcbjie), l'overlay récupère le rôle et l'équipe de chaque joueur de ton lobby [inhouse.dpm.lol](https://inhouse.dpm.lol), et relie tout seul chaque compte Discord à son Riot ID. Dans l'onglet « Personnes », clique sur **Relier** et colle l'adresse d'un de tes widgets de l'extension.
 
 La détection n'est pas parfaite : si un rôle est faux, choisis le bon à la main dans l'onglet « Personnes ».
 
@@ -39,10 +40,12 @@ L'onglet « En jeu » affiche ton vocal par-dessus League pendant tes parties. I
 
 ## Bon à savoir
 
-- Tout reste sur ton PC. L'appli ne se connecte qu'à Discord et à GitHub (pour les mises à jour).
+- Tes réglages restent sur ton PC. L'appli ne se connecte qu'à Discord, à GitHub (pour les mises à jour) et, si tu l'as relié, au serveur de l'extension DPM.
 - Elle utilise une fonction de Discord encore en bêta : si Discord la change, l'overlay peut cesser de marcher.
 - En cas de souci : onglet « Application » → **Copier le diagnostic**, et envoie-le avec ta question.
 
 ## Crédits
 
 Fait par Caillou, avec Claude. Version Rust par tbrowang. [Licence MIT](LICENSE) · [Licences des composants](LICENCES-TIERS.txt)
+
+Voice Overlay n'est pas approuvé par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne officiellement impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques déposées de Riot Games, Inc.

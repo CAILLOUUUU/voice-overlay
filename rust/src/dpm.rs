@@ -54,6 +54,11 @@ impl Inner {
     pub fn dpm_role(&self, id: &str) -> String {
         self.dpm_player_of(id).map(|p| p.lane.clone()).unwrap_or_default()
     }
+    /// Poste d'un Riot ID dans le lobby DPM (pour les parties personnalisées, où le jeu ne le donne pas).
+    pub fn dpm_lane_of(&self, name: &str, tag: &str) -> String {
+        let key = riot_key(name, tag);
+        self.live_lobby().and_then(|l| l.players.iter().find(|p| p.key == key)).map(|p| p.lane.clone()).unwrap_or_default()
+    }
     pub fn dpm_side(&self, id: &str) -> String {
         self.dpm_player_of(id).map(|p| p.side.clone()).unwrap_or_default()
     }
@@ -61,6 +66,11 @@ impl Inner {
     /// L'extension (pont DPM) a donné des nouvelles récemment. Elle envoie un signal chaque minute.
     pub fn dpm_extension_connected(&self) -> bool {
         now_ms() - self.dpm.last_extension.max(self.dpm.last_ping) < 150_000
+    }
+
+    /// Le pont marche : serveur de l'extension DPM joignable avec un jeton valide, ou notre extension.
+    pub fn dpm_connected(&self) -> bool {
+        matches!(self.dpm.server_status.as_str(), "ok" | "noLobby") || self.dpm_extension_connected()
     }
 
     /// Signal de l'extension : prévient les pages tout de suite si elle vient d'apparaître.
@@ -84,6 +94,9 @@ impl Inner {
         });
         json!({
             "extension": self.dpm_extension_connected(),
+            "connected": self.dpm_connected(),
+            "server": if self.dpm.server_token.is_empty() { "" } else { self.dpm.server_status.as_str() },
+            "serverSet": !self.dpm.server_token.is_empty(),
             "lobby": lobby,
             "links": self.dpm.links.len(),
         })
@@ -111,11 +124,16 @@ impl Inner {
         String::new()
     }
 
-    /// Lobby reçu de l'extension.
+    /// Lobby reçu de notre extension (directement sur le PC).
     pub fn dpm_update(&mut self, b: &Value) {
+        self.dpm.last_extension = now_ms();
+        self.dpm_apply(b, now_ms());
+    }
+
+    /// Nouveau lobby. `seen` : moment où la page DPM l'a reçu (sert à dater les pastilles vertes).
+    pub fn dpm_apply(&mut self, b: &Value, seen: i64) {
         let Some(list) = b.get("players").and_then(Value::as_array) else { return };
         let now = now_ms();
-        self.dpm.last_extension = now;
         let players: Vec<DpmPlayer> = list
             .iter()
             .take(20)
@@ -145,7 +163,7 @@ impl Inner {
             // Pastille qui passe au vert (seulement les changements vus en direct, pas l'état de départ)
             for p in &players {
                 if p.in_voice && old.players.iter().any(|o| o.key == p.key && !o.in_voice) {
-                    self.dpm.greens.push((p.key.clone(), now));
+                    self.dpm.greens.push((p.key.clone(), seen.min(now)));
                 }
             }
         }
@@ -357,5 +375,119 @@ mod tests {
         assert!(!i.dpm.links.contains_key("20001"));
         i.dpm_update(&lobby("m2", &[("Caillou", "red", false)]));
         assert!(i.dpm.links.contains_key("20001"), "nouveau lobby : on peut relier à nouveau");
+    }
+}
+
+// ---------- Serveur de l'extension DPM (API /api/voice/<jeton>) ----------
+
+/// Jeton de widget : 43 caractères. Accepte aussi l'URL complète d'un widget (…/w/<jeton>/…).
+pub fn clean_dpm_token(s: &str) -> Option<String> {
+    let s = s.trim();
+    let ok = |t: &str| t.len() == 43 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if ok(s) {
+        return Some(s.to_string());
+    }
+    let after = s.split("/w/").nth(1)?;
+    let t = after.split(['/', '?', '#']).next()?;
+    ok(t).then(|| t.to_string())
+}
+
+fn iso_ms(v: &Value, k: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(v.get(k)?.as_str()?).ok().map(|d| d.timestamp_millis())
+}
+
+/// Réponse de /api/voice -> lobby au format de l'extension.
+fn server_lobby(v: &Value) -> Value {
+    let players: Vec<Value> = v
+        .get("players")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|p| json!({ "gameName": p.get("gameName"), "tagLine": p.get("tagLine"), "side": p.get("side"), "lane": p.get("lane"), "inVoice": p.get("inVoice") }))
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "matchId": v.get("matchId"), "state": v.get("state"), "you": { "side": v.get("side") }, "players": players })
+}
+
+/// Lit le lobby sur le serveur de l'extension DPM toutes les 3 secondes, tant qu'un jeton est réglé.
+pub async fn server_loop(app: std::sync::Arc<crate::state::App>) {
+    use std::time::Duration;
+    let base = crate::config::dpm_api(&app.paths);
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(8)).build().unwrap_or_default();
+    let mut last_updated = String::new();
+    let mut bad_token = String::new();
+    let mut wait = 3u64;
+    loop {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        wait = 3;
+        let token = app.read(|i| i.dpm.server_token.clone());
+        if token.is_empty() || token == bad_token {
+            continue;
+        }
+        let set = |st: &str| {
+            app.update(|i| {
+                if i.dpm.server_token == token && i.dpm.server_status != st {
+                    i.dpm.server_status = st.to_string();
+                    i.broadcast();
+                }
+            })
+        };
+        let res = http.get(format!("{base}/api/voice/{token}")).send().await;
+        let Ok(r) = res else {
+            set("offline");
+            wait = 10;
+            continue;
+        };
+        let code = r.status().as_u16();
+        let body: Value = r.json().await.unwrap_or(Value::Null);
+        match code {
+            200 => {
+                let updated = body.get("updatedAt").and_then(Value::as_str).unwrap_or("").to_string();
+                if updated != last_updated {
+                    last_updated = updated;
+                    let seen = iso_ms(&body, "seenAt").unwrap_or_else(now_ms);
+                    let lobby = server_lobby(&body);
+                    app.update(|i| i.dpm_apply(&lobby, seen));
+                }
+                set("ok");
+            }
+            404 if body.pointer("/error/code").and_then(Value::as_str) == Some("unknown_token") => {
+                log::info!("Jeton DPM refusé par le serveur.");
+                bad_token = token.clone();
+                set("badToken");
+            }
+            404 => set("noLobby"),
+            429 => wait = 20,
+            _ => {
+                set("offline");
+                wait = 10;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod server_tests {
+    use super::*;
+
+    #[test]
+    fn tokens() {
+        let t = "a".repeat(40) + "_-Z";
+        assert_eq!(clean_dpm_token(&t).as_deref(), Some(t.as_str()));
+        assert_eq!(clean_dpm_token(&format!("https://pprod.dpmihw.marsub.dev/w/{t}/profile")).as_deref(), Some(t.as_str()));
+        assert_eq!(clean_dpm_token("trop-court"), None);
+        assert_eq!(clean_dpm_token(&format!("https://x/w/{t}x/profile")), None);
+    }
+
+    #[test]
+    fn server_format() {
+        let v = json!({ "matchId": "m-77", "state": "gathering", "side": "blue", "players": [
+            { "pseudo": "A#EUW", "gameName": "A", "tagLine": "EUW", "side": "blue", "lane": null, "inVoice": true, "mate": true } ],
+            "seenAt": "2026-11-28T18:24:29.457Z" });
+        let l = server_lobby(&v);
+        assert_eq!(l["you"]["side"], "blue");
+        assert_eq!(l["players"][0]["gameName"], "A");
+        assert_eq!(iso_ms(&v, "seenAt"), Some(1_795_890_269_457));
     }
 }

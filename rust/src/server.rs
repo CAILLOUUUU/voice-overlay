@@ -210,6 +210,10 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
         "/api/dpm" | "/api/dpm/ping" => return dpm_route(&app, req, port).await,
         _ => {}
     }
+    // Icône d'un champion, demandée au client League de ce PC (puis gardée en mémoire).
+    if let Some(id) = path.strip_prefix("/champ/").and_then(|f| f.strip_suffix(".png")).and_then(|n| n.parse::<i64>().ok()) {
+        return champ_icon(&app, id).await;
+    }
     if let Some(f) = path.strip_prefix("/webfonts/") {
         if f.ends_with(".woff2") && f[..f.len() - 6].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') && f.len() > 6 {
             return asset(&format!("webfonts/{f}"), "font/woff2");
@@ -238,6 +242,33 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
         return api(&app, &path, method, req).await;
     }
     empty(404)
+}
+
+async fn champ_icon(app: &Arc<App>, id: i64) -> Response {
+    if !(1..100_000).contains(&id) {
+        return empty(404);
+    }
+    let png = |data: Vec<u8>| ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=86400")], data).into_response();
+    let (cached, lcu) = app.read(|i| (i.league.icons.get(&id).cloned(), i.league.lcu.clone()));
+    if let Some(d) = cached {
+        return png(d);
+    }
+    let Some((port, pw)) = lcu else { return empty(404) };
+    let Ok(http) = reqwest::Client::builder().danger_accept_invalid_certs(true).no_proxy().timeout(Duration::from_secs(4)).build() else { return empty(404) };
+    let r = http.get(format!("https://127.0.0.1:{port}/lol-game-data/assets/v1/champion-icons/{id}.png")).basic_auth("riot", Some(pw)).send().await;
+    let Ok(r) = r.map_err(|_| ()).and_then(|r| if r.status() == 200 { Ok(r) } else { Err(()) }) else { return empty(404) };
+    match r.bytes().await {
+        Ok(b) if b.len() < 500_000 && b.starts_with(b"\x89PNG") => {
+            let d = b.to_vec();
+            app.update(|i| {
+                if i.league.icons.len() < 300 {
+                    i.league.icons.insert(id, d.clone());
+                }
+            });
+            png(d)
+        }
+        _ => empty(404),
+    }
 }
 
 async fn dpm_route(app: &Arc<App>, req: Request, port: u16) -> Response {
@@ -383,6 +414,25 @@ async fn api(app: &Arc<App>, path: &str, method: Method, req: Request) -> Respon
                 return err(404, m("Profil introuvable.", "Profile not found."));
             }
             app.save_store();
+            ok()
+        }
+        // --- Pont DPM : jeton de widget de l'extension DPM (vide = retirer) ---
+        "/api/dpm-token" => {
+            let raw = s(&b, "token");
+            let token = if raw.trim().is_empty() {
+                String::new()
+            } else {
+                match crate::dpm::clean_dpm_token(&raw) {
+                    Some(t) => t,
+                    None => return err(400, m("Ce n'est pas un jeton de widget : colle l'adresse d'un widget de l'extension DPM (elle contient /w/…), ou juste le jeton (43 caractères).", "That's not a widget token: paste the address of a DPM extension widget (it contains /w/…), or just the token (43 characters).")),
+                }
+            };
+            crate::config::dpm_token_save(&app.paths, &token);
+            app.update(|i| {
+                i.dpm.server_token = token;
+                i.dpm.server_status.clear();
+                i.broadcast();
+            });
             ok()
         }
         // --- Overlay en jeu : activer, raccourci, placer, remettre à sa place de départ ---

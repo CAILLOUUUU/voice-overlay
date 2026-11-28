@@ -10,7 +10,8 @@ An OBS overlay that shows who is in **your** Discord voice channel, and follows 
 - Switches channels with you, and hides when you're in none
 - Rename, reorder or hide people
 - Fully customizable look, with ready-made styles
-- League of Legends roles shown and sorted (Top, Jgl, Mid, ADC, Sup)
+- League of Legends roles shown and sorted, as text or with the game's icons
+- The champion being played replaces the avatar during champ select and the game
 - Several profiles at once, one per OBS scene
 - In French and English
 
@@ -29,7 +30,7 @@ Add a **Browser** source with the link shown in the settings ("Profile & OBS" ta
 
 ## DPM inhouses
 
-With the Chrome extension in the [`extension`](extension) folder, the overlay gets each player's role and team from your [inhouse.dpm.lol](https://inhouse.dpm.lol) lobby, and links each Discord account to its Riot ID on its own.
+With the [DPM Inhouse Widgets](https://chromewebstore.google.com/detail/dpm-inhouse-widgets/khnimgnoiabllfkfmdmmpfnngdbcbjie) Chrome extension, the overlay gets each player's role and team from your [inhouse.dpm.lol](https://inhouse.dpm.lol) lobby, and links each Discord account to its Riot ID on its own. In the "People" tab, click **Link** and paste the address of one of your extension widgets.
 
 Detection isn't perfect: if a role is wrong, pick the right one by hand in the "People" tab.
 
@@ -39,10 +40,12 @@ The "In game" tab shows your voice channel on top of League during your games. I
 
 ## Good to know
 
-- Everything stays on your PC. The app only connects to Discord and GitHub (for updates).
+- Your settings stay on your PC. The app only connects to Discord, GitHub (for updates) and, if you linked it, the DPM extension's server.
 - It uses a Discord feature that is still in beta: if Discord changes it, the overlay may stop working.
 - If something goes wrong: "App" tab → **Copy diagnostics**, and send it with your question.
 
 ## Credits
 
 Made by Caillou, with Claude. Rust version by tbrowang. [MIT license](LICENSE) · [Third-party licenses](LICENCES-TIERS.txt)
+
+Voice Overlay isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
