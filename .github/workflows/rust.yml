@@ -41,8 +41,7 @@ jobs:
         shell: bash
         run: |
           v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          # Voice-Overlay.exe pour les téléchargements ; Voice-Overlay-<version>.exe pour la mise à jour en un clic des 1.3.0 à 1.4.1.
-          mkdir -p ../dist && cp target/release/voice-overlay.exe ../dist/Voice-Overlay.exe && cp target/release/voice-overlay.exe "../dist/Voice-Overlay-$v.exe"
+          mkdir -p ../dist && cp target/release/voice-overlay.exe ../dist/Voice-Overlay.exe
       - id: unsigned
         uses: actions/upload-artifact@v4
         with:
