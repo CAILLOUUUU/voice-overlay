@@ -51,26 +51,35 @@
     text-shadow: 0 0 6px rgba(255, 40, 40, .55), 0 1px 3px rgba(0, 0, 0, .95); pointer-events: none;
   }
   .respawn[hidden] { display: none; }
-  /* Au moment de la mort : un éclair rouge façon cartoon traverse la case, qui encaisse le coup */
-  .bolt {
-    position: absolute; left: -6%; top: 50%; width: 112%; height: 150%; transform: translateY(-50%);
-    pointer-events: none; opacity: 0; z-index: 3; overflow: visible;
-    filter: drop-shadow(0 0 5px rgba(255, 40, 40, .95)) drop-shadow(0 0 14px rgba(255, 0, 0, .6));
+  /* Au moment de la mort : « Death Slash », une entaille rouge en diagonale (haut gauche -> bas droite)
+     traverse la case comme un coup d'épée. Créée à la volée par deathSlash(), fond transparent. */
+  .slash {
+    position: absolute; left: 50%; top: 50%; height: calc(var(--size) * .42); pointer-events: none; z-index: 4;
+    filter: drop-shadow(0 0 3px rgba(255, 48, 48, .95)) drop-shadow(0 0 10px rgba(255, 48, 48, .6));
   }
-  .bolt .b1 { fill: #ff2b2b; stroke: #3a0000; stroke-width: 3; stroke-linejoin: round; paint-order: stroke; vector-effect: non-scaling-stroke; }
-  .bolt .b2 { fill: #fff3f0; }
-  .m.died .bolt { animation: bolt .62s ease-out forwards; }
+  .slash i { position: absolute; left: 0; right: 0; top: 50%; transform-origin: left center; will-change: transform, opacity; }
+  /* traînée : biseau rouge, diffus à l'arrière, plein à la pointe */
+  .slash .trail {
+    height: 100%; margin-top: calc(var(--size) * -.21);
+    background: linear-gradient(90deg, rgba(255, 48, 48, 0) 0%, rgba(255, 48, 48, .5) 22%, rgba(255, 48, 48, .95) 62%, #ff3030 100%);
+    clip-path: polygon(0 50%, 82% 22%, 100% 50%, 82% 78%);
+  }
+  /* cœur : fine lame blanche brûlante */
+  .slash .core {
+    height: calc(var(--size) * .1); margin-top: calc(var(--size) * -.05);
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0) 8%, #ffd9d4 55%, #fff 88%, #ffe8e4 100%);
+    clip-path: polygon(0 50%, 90% 0, 100% 50%, 90% 100%);
+  }
+  /* étincelles */
+  .slash .spark {
+    left: auto; right: auto; width: calc(var(--size) * .075); height: calc(var(--size) * .075);
+    margin: calc(var(--size) * -.0375) 0 0 calc(var(--size) * -.0375); border-radius: 50%;
+    background: #ffe1da; box-shadow: 0 0 5px 1px #ff3030;
+  }
   /* Pendant le coup, la case reste bien visible : le grisé s'installe juste après. */
   .m.dead.died .name, .m.dead.died .role, .m.dead.died .tail { opacity: 1; }
   .m.dead.died .av { filter: none; transition: filter .3s .35s; }
   .m.dead .av { transition: filter .35s; }
-  @keyframes bolt {
-    0% { opacity: 1; clip-path: inset(0 100% 0 0); }
-    18% { opacity: 1; clip-path: inset(0 0 0 0); }
-    28% { opacity: .35; }
-    36% { opacity: 1; }
-    100% { opacity: 0; clip-path: inset(0 0 0 0); }
-  }
   /* La secousse et le flash doré de la case passent par element.animate() (voir flash) :
      toucher à « animation » sur la case relancerait son animation d'apparition (petit sursaut). */
   .m.respawned .av { animation: respawnav .8s ease-out; }
@@ -175,7 +184,6 @@
 <template id="tpl">
   <div class="m">
     <span class="avw"><img class="av" alt=""><img class="deco" alt="" hidden><span class="respawn" hidden></span></span>
-    <svg class="bolt" viewBox="0 0 240 60" preserveAspectRatio="none" aria-hidden="true"><polygon class="b1" points="-6,34 34,22 50,36 92,14 108,34 150,12 166,30 208,16 246,24 246,32 212,26 170,40 152,24 112,46 94,26 54,46 36,32 -6,44"/><polygon class="b2" points="0,37 36,27 52,40 94,20 110,39 152,18 168,34 208,21 240,27 208,25 168,37 150,22 110,43 94,24 52,43 36,30 0,40"/></svg>
     <span class="role" hidden></span>
     <span class="name"></span>
     <span class="tail">
@@ -280,24 +288,69 @@
   // Compte à rebours de réapparition, rafraîchi chaque seconde sans attendre l'appli.
   // Animation ponctuelle (mort, réapparition), relancée proprement à chaque fois.
   const CARD_FX = {
+    // petit recul au moment de l'impact (l'entaille arrive à ~90 ms)
     died: [[
-      { transform: 'translateX(0)', backgroundColor: 'rgba(150, 0, 0, .9)' },
-      { transform: 'translateX(-6px) rotate(-1deg)', offset: .15 },
-      { transform: 'translateX(5px) rotate(.8deg)', offset: .3 },
-      { transform: 'translateX(-3px)', offset: .45 },
-      { transform: 'translateX(2px)', offset: .6 },
-      { transform: 'translateX(0)' },
-    ], { duration: 420, easing: 'cubic-bezier(.3, 1.6, .5, 1)' }],
+      { transform: 'translate(0, 0)' },
+      { transform: 'translate(0, 0)', offset: .2 },
+      { transform: 'translate(4px, 2px)', offset: .32 },
+      { transform: 'translate(-2px, -1px)', offset: .5 },
+      { transform: 'translate(1px, 0)', offset: .68 },
+      { transform: 'translate(0, 0)' },
+    ], { duration: 460, easing: 'ease-out' }],
     respawned: [[
       { boxShadow: '0 0 0 2px #f6c445, 0 0 26px rgba(246, 196, 69, .95)', backgroundColor: 'rgba(120, 90, 10, .55)' },
       { boxShadow: '0 0 0 0 rgba(0, 0, 0, 0), 0 0 0 rgba(0, 0, 0, 0)' },
     ], { duration: 800, easing: 'ease-out' }],
   };
+  // « Death Slash » : entaille rouge en diagonale, ~550 ms, jouée une seule fois pour la case qui vient de mourir.
+  function deathSlash(card) {
+    if (!card.animate) return;
+    const w = card.offsetWidth, h = card.offsetHeight;
+    if (!w || !h) return;
+    const dx = w * 1.12, dy = h * .95;                      // un peu plus long que la case, du coin haut gauche au coin bas droit
+    const len = Math.hypot(dx, dy), ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    const s = document.createElement('div');
+    s.className = 'slash';
+    s.style.width = len + 'px';
+    s.style.transform = `translate(-50%, -50%) rotate(${ang}deg)`;
+    const trail = document.createElement('i'), core = document.createElement('i');
+    trail.className = 'trail'; core.className = 'core';
+    s.append(trail, core);
+    card.append(s);
+    const sweep = 'cubic-bezier(.12, .8, .2, 1)';           // départ explosif, fin qui ralentit
+    core.animate([
+      { transform: 'scaleX(0)', opacity: 1, easing: sweep },
+      { transform: 'scaleX(1)', opacity: 1, offset: .3 },
+      { transform: 'scaleX(1)', opacity: 1, offset: .55 },
+      { transform: 'scaleX(1) scaleY(.15)', opacity: 0 },
+    ], { duration: 520, fill: 'forwards' });
+    trail.animate([
+      { transform: 'scaleX(0)', opacity: 1, easing: sweep },
+      { transform: 'scaleX(1)', opacity: 1, offset: .3 },
+      { transform: 'scaleX(1)', opacity: 1, offset: .5 },
+      { transform: 'scaleX(1.03) scaleY(.35)', opacity: 0 },
+    ], { duration: 600, fill: 'forwards' });
+    // étincelles projetées le long de la lame, au passage de la pointe
+    for (let k = 0; k < 9; k++) {
+      const t = .12 + Math.random() * .82, sp = document.createElement('i');
+      sp.className = 'spark';
+      sp.style.left = (t * 100) + '%';
+      s.append(sp);
+      const side = Math.random() < .5 ? -1 : 1, off = (10 + Math.random() * 22) * side, along = 6 + Math.random() * 16;
+      sp.animate([
+        { transform: 'translate(0, 0) scale(1)', opacity: 0 },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1, offset: .05 },
+        { transform: `translate(${along}px, ${off}px) scale(.2)`, opacity: 0 },
+      ], { duration: 260 + Math.random() * 180, delay: 20 + t * 120, easing: 'cubic-bezier(.2, .7, .3, 1)', fill: 'both' });
+    }
+    setTimeout(() => s.remove(), 800);
+  }
   function flash(el, cls, ms) {
     el.classList.remove('died', 'respawned');
     void el.offsetWidth;
     el.classList.add(cls);
     if (el.animate) el.animate(...CARD_FX[cls]);
+    if (cls === 'died') deathSlash(el);
     clearTimeout(el._flash);
     el._flash = setTimeout(() => el.classList.remove(cls), ms);
   }
@@ -372,7 +425,7 @@
       // Mort en jeu : grisé + secondes avant la réapparition (mises à jour par tickDeaths).
       const deadUntil = s.showDeaths !== false && want === champ && m.deadUntil > Date.now() ? m.deadUntil : 0;
       const wasDead = el.classList.contains('dead');
-      if (deadUntil && !wasDead) flash(el, 'died', 700);
+      if (deadUntil && !wasDead) flash(el, 'died', 650);
       else if (!deadUntil && wasDead) flash(el, 'respawned', 850);
       el.dataset.dead = deadUntil || '';
       el.classList.toggle('dead', !!deadUntil);
