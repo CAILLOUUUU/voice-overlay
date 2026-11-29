@@ -39,6 +39,15 @@ fn champ_alias(raw: &str) -> String {
     raw.rsplit('_').next().unwrap_or("").to_lowercase()
 }
 
+fn unknown_champ(raw: &str, name: &str) {
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.iter().any(|x| x == raw) {
+        log::info!("Partie : champion non reconnu « {name} » ({raw}), affiché sans image.");
+        seen.push(raw.to_string());
+    }
+}
+
 /// Ton équipe en partie, d'après l'API du jeu.
 pub fn game_picks(list: &Value, me: &str, ids: &HashMap<String, i64>) -> Vec<Pick> {
     let Some(a) = list.as_array() else { return vec![] };
@@ -58,8 +67,20 @@ pub fn game_picks(list: &Value, me: &str, ids: &HashMap<String, i64>) -> Vec<Pic
     a.iter()
         .filter(|p| s(p, "team") == team)
         .filter_map(|p| {
-            let champ = *ids.get(&champ_alias(s(p, "rawChampionName")))?;
             let (name, tag) = riot(p);
+            if name.is_empty() {
+                return None;
+            }
+            // Champion inconnu de la liste du client : on garde quand même le joueur (pour sa mort),
+            // sans image, et on le note une fois dans le journal.
+            let raw = s(p, "rawChampionName");
+            let champ = match ids.get(&champ_alias(raw)) {
+                Some(c) => *c,
+                None => {
+                    unknown_champ(raw, s(p, "championName"));
+                    0
+                }
+            };
             let dead = p.get("isDead").and_then(Value::as_bool).unwrap_or(false);
             let respawn = if dead { p.get("respawnTimer").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 600.0) } else { 0.0 };
             Some(Pick { puuid: String::new(), name, tag, role: to_role(s(p, "position")).into(), champ, respawn })
@@ -501,10 +522,12 @@ mod tests {
         let live = json!([
             { "riotId": "Caillou#EUW", "team": "ORDER", "position": "", "rawChampionName": "game_character_displayname_MonkeyKing", "isDead": false, "respawnTimer": 0.0 },
             { "riotId": "Bally#777", "team": "ORDER", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Ahri", "isDead": true, "respawnTimer": 12.5 },
-            { "riotId": "Ennemi#EUW", "team": "CHAOS", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Zed" }
+            { "riotId": "Ennemi#EUW", "team": "CHAOS", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Zed" },
+            { "riotId": "Nouveau#EUW", "team": "ORDER", "position": "", "rawChampionName": "game_character_displayname_Inconnu", "isDead": true, "respawnTimer": 8.0 }
         ]);
         let p = game_picks(&live, "Caillou#EUW", &ids);
-        assert_eq!(p.len(), 2, "seulement ton équipe");
+        assert_eq!(p.len(), 3, "seulement ton équipe");
+        assert_eq!((p[2].champ, p[2].respawn), (0, 8.0), "champion inconnu : gardé pour sa mort");
         assert_eq!(p[0].respawn, 0.0);
         assert_eq!((p[0].champ, p[0].role.as_str(), p[0].name.as_str()), (62, "", "Caillou"));
         assert_eq!((p[1].champ, p[1].role.as_str(), p[1].tag.as_str()), (103, "mid", "777"));
