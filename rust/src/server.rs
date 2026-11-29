@@ -728,47 +728,6 @@ async fn diagnostics(app: &Arc<App>) -> String {
     out.join("\n") + "\n"
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn font_names() {
-        assert_eq!(safe_font_name("../../evil/My Font.TTF").as_deref(), Some("My Font.TTF"));
-        assert_eq!(safe_font_name("C:\\x\\a.woff2").as_deref(), Some("a.woff2"));
-        assert_eq!(safe_font_name("a.exe"), None);
-        assert_eq!(safe_font_name(".ttf"), None);
-        assert_eq!(safe_font_name("ça va.otf").as_deref(), Some("_a va.otf"));
-    }
-
-    #[test]
-    fn uri_round_trip() {
-        let n = "My Font (1).ttf";
-        assert_eq!(decode_uri_component(&encode_uri_component(n)).unwrap(), n);
-    }
-
-    #[test]
-    fn access_checks() {
-        let mut h = HeaderMap::new();
-        h.insert(header::HOST, "localhost:47474".parse().unwrap());
-        assert!(is_local(&h, 47474));
-        h.insert(header::ORIGIN, "http://evil.com".parse().unwrap());
-        assert!(!is_local(&h, 47474));
-        h.insert(header::ORIGIN, "chrome-extension://abcdefghijklmnopabcdefghijklmnop".parse().unwrap());
-        assert!(is_extension(&h, 47474, &[]));
-        assert!(!is_extension(&h, 47474, &["pppppppppppppppppppppppppppppppp".into()]));
-        h.insert(header::HOST, "evil.com:47474".parse().unwrap());
-        assert!(!host_ok(&h, 47474));
-    }
-
-    #[test]
-    fn css_lists_builtin_fonts() {
-        let css = fonts_css(Path::new("/nonexistent"));
-        assert!(css.contains("/webfonts/barlow-condensed-700.woff2"));
-        assert!(css.contains("font-family:\"Bangers\";font-weight:100 900"));
-    }
-}
-
 /// Une personne simulée : identifiant stable tiré de son pseudo.
 fn dev_id(name: &str) -> String {
     let h = name.bytes().fold(1_469_598_103_934_665_603u64, |h, b| (h ^ b as u64).wrapping_mul(1_099_511_628_211));
@@ -885,3 +844,45 @@ fn dev_action(i: &mut crate::state::Inner, b: &Value) {
     }
     i.broadcast();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_names() {
+        assert_eq!(safe_font_name("../../evil/My Font.TTF").as_deref(), Some("My Font.TTF"));
+        assert_eq!(safe_font_name("C:\\x\\a.woff2").as_deref(), Some("a.woff2"));
+        assert_eq!(safe_font_name("a.exe"), None);
+        assert_eq!(safe_font_name(".ttf"), None);
+        assert_eq!(safe_font_name("ça va.otf").as_deref(), Some("_a va.otf"));
+    }
+
+    #[test]
+    fn uri_round_trip() {
+        let n = "My Font (1).ttf";
+        assert_eq!(decode_uri_component(&encode_uri_component(n)).unwrap(), n);
+    }
+
+    #[test]
+    fn access_checks() {
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, "localhost:47474".parse().unwrap());
+        assert!(is_local(&h, 47474));
+        h.insert(header::ORIGIN, "http://evil.com".parse().unwrap());
+        assert!(!is_local(&h, 47474));
+        h.insert(header::ORIGIN, "chrome-extension://abcdefghijklmnopabcdefghijklmnop".parse().unwrap());
+        assert!(is_extension(&h, 47474, &[]));
+        assert!(!is_extension(&h, 47474, &["pppppppppppppppppppppppppppppppp".into()]));
+        h.insert(header::HOST, "evil.com:47474".parse().unwrap());
+        assert!(!host_ok(&h, 47474));
+    }
+
+    #[test]
+    fn css_lists_builtin_fonts() {
+        let css = fonts_css(Path::new("/nonexistent"));
+        assert!(css.contains("/webfonts/barlow-condensed-700.woff2"));
+        assert!(css.contains("font-family:\"Bangers\";font-weight:100 900"));
+    }
+}
+
