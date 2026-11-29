@@ -438,23 +438,39 @@ pub async fn run(app: Arc<App>) {
                 i.league.roles = roles;
             }
             i.league.lcu = lcu;
-            // Champions de ton équipe par rôle : poste donné par le jeu, sinon par le lobby DPM (parties perso).
+            // Champions de ton équipe, par rôle (poste donné par le jeu, sinon par le lobby DPM en partie perso)
+            // et par Riot ID (pour suivre les échanges de rôles).
             let mut champs = HashMap::new();
+            let mut riot_champs = HashMap::new();
             let now = crate::util::now_ms();
             for p in &picks {
+                let key = (!p.name.is_empty()).then(|| crate::dpm::riot_key(&p.name, &p.tag));
                 let role = if p.role.is_empty() { i.dpm_lane_of(&p.name, &p.tag) } else { p.role.clone() };
+                // Heure de réapparition, arrondie à la seconde et stable d'une lecture à l'autre.
+                let back = if p.respawn > 0.0 { (now + (p.respawn * 1000.0) as i64) / 1000 * 1000 } else { 0 };
+                let old = key.as_ref().and_then(|k| i.league.riot_champs.get(k)).or_else(|| i.league.champs.get(&role)).copied();
+                let back = match old {
+                    Some(o) if o.0 == p.champ && o.1 > 0 && back > 0 && (o.1 - back).abs() <= 2000 => o.1,
+                    _ => back,
+                };
                 if !role.is_empty() {
-                    // Heure de réapparition, arrondie à la seconde pour ne pas tout renvoyer à chaque lecture.
-                    let back = if p.respawn > 0.0 { (now + (p.respawn * 1000.0) as i64) / 1000 * 1000 } else { 0 };
-                    let back = match i.league.champs.get(&role) {
-                        Some(old) if old.1 > 0 && back > 0 && (old.1 - back).abs() <= 2000 => old.1,
-                        _ => back,
-                    };
                     champs.insert(role, (p.champ, back));
                 }
+                if let Some(k) = key {
+                    riot_champs.insert(k, (p.champ, back));
+                }
             }
-            let champs_changed = champs != i.league.champs;
+            let riot_roles: HashMap<String, String> = if !players.is_empty() {
+                players.iter().filter(|p| !p.name.is_empty() && !p.role.is_empty()).map(|p| (crate::dpm::riot_key(&p.name, &p.tag), p.role.clone())).collect()
+            } else if status == "off" {
+                HashMap::new()
+            } else {
+                i.league.riot_roles.clone()
+            };
+            let champs_changed = champs != i.league.champs || riot_champs != i.league.riot_champs || riot_roles != i.league.riot_roles;
             i.league.champs = champs;
+            i.league.riot_champs = riot_champs;
+            i.league.riot_roles = riot_roles;
             if (!players.is_empty() && changed) || status_changed || champs_changed {
                 i.broadcast();
             }

@@ -54,6 +54,10 @@ pub struct League {
     /// Ton équipe, pendant la sélection des champions ou la partie : rôle -> (id du champion,
     /// heure de réapparition en ms si le joueur est mort, sinon 0).
     pub champs: HashMap<String, (i64, i64)>,
+    /// Rôles lus dans le client League (salon, sélection, partie) : Riot ID -> rôle. Reflète les échanges de rôles.
+    pub riot_roles: HashMap<String, String>,
+    /// Champions de ton équipe : Riot ID -> (id du champion, heure de réapparition).
+    pub riot_champs: HashMap<String, (i64, i64)>,
     /// Port et mot de passe du client League (pour lui demander les icônes des champions).
     pub lcu: Option<(u16, String)>,
     /// Icônes des champions déjà récupérées : id -> image PNG.
@@ -228,7 +232,18 @@ impl Inner {
     }
 
     /// Rôle : celui choisi à la main, sinon DPM, sinon celui trouvé dans le client League.
+    /// Riot ID connu pour cette personne (lien DPM ou client League), en clé « nom#tag ».
+    fn riot_of(&self, id: &str) -> Option<String> {
+        self.dpm.links.get(id).map(|l| crate::dpm::riot_key(&l.name, &l.tag))
+    }
+
     pub fn auto_role(&self, id: &str) -> String {
+        // 1. Le client League, pour quelqu'un dont on connaît le Riot ID : c'est l'état réel du salon
+        //    et de la partie, échanges de rôles compris.
+        if let Some(r) = self.riot_of(id).and_then(|k| self.league.riot_roles.get(&k)).filter(|r| !r.is_empty()) {
+            return r.clone();
+        }
+        // 2. Le lobby DPM, puis 3. la ressemblance des pseudos avec le client League.
         let d = self.dpm_role(id);
         if !d.is_empty() {
             return d;
@@ -237,6 +252,10 @@ impl Inner {
     }
     /// Champion joué au rôle de cette personne dans ton équipe (sélection des champions ou partie).
     pub fn champ_of(&self, id: &str) -> Option<(i64, i64)> {
+        // Riot ID connu : son propre champion, quel que soit le rôle affiché.
+        if let Some(c) = self.riot_of(id).and_then(|k| self.league.riot_champs.get(&k)) {
+            return Some(*c);
+        }
         let role = self.role_of(id);
         if role.is_empty() {
             return None;
