@@ -41,13 +41,14 @@
   .av { display: block; }
   .avw { position: relative; flex: none; width: var(--size); height: var(--size); }
   /* Mort en jeu : case grisée et compte à rebours de réapparition sur l'avatar */
-  .m.dead { opacity: .72; transition: opacity .35s; }
+  .m.dead .name, .m.dead .role, .m.dead .tail { opacity: .6; transition: opacity .35s; }
   .m.dead .av { filter: grayscale(1) brightness(.5); }
   .m.dead .role { filter: grayscale(1); }
   .respawn {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: calc(var(--size) * .42); color: #fff; font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, .9); pointer-events: none;
+    font-weight: 800; font-size: calc(var(--size) * .46); color: #ff3b3b; font-variant-numeric: tabular-nums;
+    -webkit-text-stroke: 1px rgba(40, 0, 0, .85); paint-order: stroke fill;
+    text-shadow: 0 0 6px rgba(255, 40, 40, .55), 0 1px 3px rgba(0, 0, 0, .95); pointer-events: none;
   }
   .respawn[hidden] { display: none; }
   /* Au moment de la mort : un éclair rouge façon cartoon traverse la case, qui encaisse le coup */
@@ -60,7 +61,7 @@
   .bolt .b2 { fill: #fff3f0; }
   .m.died .bolt { animation: bolt .62s ease-out forwards; }
   /* Pendant le coup, la case reste bien visible : le grisé s'installe juste après. */
-  .m.dead.died { opacity: 1; }
+  .m.dead.died .name, .m.dead.died .role, .m.dead.died .tail { opacity: 1; }
   .m.dead.died .av { filter: none; transition: filter .3s .35s; }
   .m.dead .av { transition: filter .35s; }
   @keyframes bolt {
