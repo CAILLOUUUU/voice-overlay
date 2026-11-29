@@ -38,6 +38,12 @@ pub enum UserEvent {
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<UserEvent>>> = OnceLock::new();
 static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+/// La boucle de l'interface a démarré (icône créée) : sert à confirmer une mise à jour.
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+pub fn started() -> bool {
+    STARTED.load(Ordering::SeqCst)
+}
 
 fn send(e: UserEvent) -> bool {
     PROXY.get().and_then(|p| p.lock().ok().map(|p| p.send_event(e).is_ok())).unwrap_or(false)
@@ -250,13 +256,13 @@ fn build_tray(fr: bool) -> Option<Tray> {
 }
 
 /// Adresses que la fenêtre peut afficher elle-même ; le reste part dans le navigateur.
+/// `blob:` seulement s'il vient de nos pages (export d'un style en .json) ; `about:blank` pour
+/// l'aperçu vide. Pas de `data:` : rien n'en a besoin, et une page pourrait s'y faire passer pour une autre.
 fn is_internal(url: &str, port: u16) -> bool {
     let ok = [format!("http://localhost:{port}/"), format!("http://127.0.0.1:{port}/")];
-    ok.iter().any(|p| url.starts_with(p.as_str()))
+    ok.iter().any(|p| url.starts_with(p.as_str()) || url.strip_prefix("blob:").is_some_and(|b| b.starts_with(p.as_str())))
         || url == format!("http://localhost:{port}")
-        || url.starts_with("about:")
-        || url.starts_with("blob:")
-        || url.starts_with("data:")
+        || url == "about:blank"
 }
 
 fn external(url: &str) {
@@ -370,6 +376,7 @@ pub fn run(app: Arc<App>, url: String, port: u16, fr: bool, show_at_start: bool,
                 }
                 keys.manager = GlobalHotKeyManager::new().map_err(|e| log::error!("Raccourcis clavier indisponibles : {e}")).ok();
                 open = show_at_start;
+                STARTED.store(true, Ordering::SeqCst);
             }
             Event::UserEvent(UserEvent::Hotkey(e)) if e.state == HotKeyState::Pressed && keys.is(e.id) => {
                 // Le raccourci fait apparaître le cadre pour déplacer l'overlay, puis le valide.
@@ -480,6 +487,9 @@ mod tests {
         assert!(super::is_internal("http://localhost:47474/settings", 47474));
         assert!(super::is_internal("http://127.0.0.1:47474/?preview&profile=a", 47474));
         assert!(super::is_internal("blob:http://localhost:47474/abc", 47474));
+        assert!(super::is_internal("about:blank", 47474));
+        assert!(!super::is_internal("blob:https://evil.com/abc", 47474));
+        assert!(!super::is_internal("data:text/html,<h1>x</h1>", 47474));
         assert!(!super::is_internal("http://localhost:47475/", 47474));
         assert!(!super::is_internal("https://discord.com/developers/applications", 47474));
         assert!(!super::is_internal("http://localhost:47474.evil.com/", 47474));

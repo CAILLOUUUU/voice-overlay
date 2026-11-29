@@ -1,5 +1,6 @@
 //! Serveur HTTP local : pages, polices, API des réglages et flux temps réel (SSE).
 
+use crate::config::OFFICIAL_EXTENSION_ID;
 use crate::discord::credentials_changed;
 use crate::platform;
 use crate::settings::{self, clean_name, clean_settings, Profile, FORGET_CHOICES};
@@ -144,6 +145,16 @@ fn asset(name: &str, ctype: &'static str) -> Response {
     }
 }
 
+/// Page qu'aucun site ne doit pouvoir afficher dans un cadre (protection contre le « clickjacking »).
+/// Pas pour l'overlay `/` : OBS le charge et la page de réglages l'affiche en aperçu dans un cadre.
+fn page_no_frame(name: &str) -> Response {
+    let mut r = asset(name, "text/html; charset=utf-8");
+    let h = r.headers_mut();
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
+    r
+}
+
 // ---------- Contrôles d'accès ----------
 
 fn host_ok(h: &HeaderMap, port: u16) -> bool {
@@ -163,10 +174,14 @@ fn is_local(h: &HeaderMap, port: u16) -> bool {
 }
 
 /// L'extension Chrome (pont DPM) n'a le droit d'appeler que /api/dpm.
+/// Autorisées : l'extension officielle, plus celles listées dans `extensionIds` (config.json).
 fn is_extension(h: &HeaderMap, port: u16, allowed: &[String]) -> bool {
     let origin = h.get(header::ORIGIN).and_then(|v| v.to_str().ok()).unwrap_or("");
     let Some(id) = origin.strip_prefix("chrome-extension://") else { return false };
-    host_ok(h, port) && id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)) && (allowed.is_empty() || allowed.iter().any(|a| a == id))
+    host_ok(h, port)
+        && id.len() == 32
+        && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
+        && (id == OFFICIAL_EXTENSION_ID || allowed.iter().any(|a| a == id))
 }
 
 // ---------- Flux temps réel ----------
@@ -203,11 +218,15 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     match path.as_str() {
         "/events" => return events(app).into_response(),
         "/" => return asset("overlay.html", "text/html; charset=utf-8"),
-        "/settings" => return asset("settings.html", "text/html; charset=utf-8"),
-        "/dev" if app.read(|i| i.dev) => return asset("dev.html", "text/html; charset=utf-8"),
+        "/settings" => return page_no_frame("settings.html"),
+        "/dev" if app.read(|i| i.dev) => return page_no_frame("dev.html"),
         "/icon.png" | "/favicon.ico" => return asset("icon.png", "image/png"),
         "/licences" => return asset("LICENCES-TIERS.txt", "text/plain; charset=utf-8"),
-        "/fonts.css" => return ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], fonts_css(&app.paths.fonts)).into_response(),
+        "/fonts.css" => {
+            let dir = app.paths.fonts.clone();
+            let css = tokio::task::spawn_blocking(move || fonts_css(&dir)).await.unwrap_or_default();
+            return ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], css).into_response();
+        }
         "/api/dpm" | "/api/dpm/ping" => return dpm_route(&app, req, port).await,
         _ => {}
     }
@@ -363,10 +382,14 @@ async fn api(app: &Arc<App>, path: &str, method: Method, req: Request) -> Respon
                 let text = diagnostics(app).await;
                 ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], text).into_response()
             }
-            "/api/files" => json_resp(200, json!({
-                "builtinFonts": BUILTIN_FONTS.iter().map(|f| f.0).collect::<Vec<_>>(),
-                "fonts": list_fonts(&app.paths.fonts).iter().map(|f| json!({ "file": f, "family": font_family(f) })).collect::<Vec<_>>(),
-            })),
+            "/api/files" => {
+                let dir = app.paths.fonts.clone();
+                let fonts = tokio::task::spawn_blocking(move || list_fonts(&dir)).await.unwrap_or_default();
+                json_resp(200, json!({
+                    "builtinFonts": BUILTIN_FONTS.iter().map(|f| f.0).collect::<Vec<_>>(),
+                    "fonts": fonts.iter().map(|f| json!({ "file": f, "family": font_family(f) })).collect::<Vec<_>>(),
+                }))
+            }
             _ => plain(404, "inconnu"),
         };
     }
@@ -386,8 +409,8 @@ async fn api(app: &Arc<App>, path: &str, method: Method, req: Request) -> Respon
         if data.is_empty() {
             return err(400, m("Fichier vide.", "Empty file."));
         }
-        let _ = std::fs::create_dir_all(&app.paths.fonts);
-        if let Err(e) = std::fs::write(app.paths.fonts.join(&name), &data) {
+        let _ = tokio::fs::create_dir_all(&app.paths.fonts).await;
+        if let Err(e) = tokio::fs::write(app.paths.fonts.join(&name), &data).await {
             return plain(400, &e.to_string());
         }
         app.update(|i| {
@@ -565,12 +588,15 @@ async fn api(app: &Arc<App>, path: &str, method: Method, req: Request) -> Respon
             if secret.chars().count() < 10 {
                 return err(400, m("Le Client Secret a l'air incomplet.", "The Client Secret looks incomplete."));
             }
-            {
+            // Copie de la config, verrou relâché, puis enregistrement (coffre + disque) hors des tâches async.
+            let cfg = {
                 let mut c = app.config.lock().unwrap();
                 c.client_id = id;
                 c.client_secret = secret;
-                c.save(&app.paths);
-            }
+                c.clone()
+            };
+            let a = app.clone();
+            let _ = tokio::task::spawn_blocking(move || cfg.save(&a.paths)).await;
             credentials_changed(app);
             ok()
         }
@@ -634,7 +660,7 @@ async fn api(app: &Arc<App>, path: &str, method: Method, req: Request) -> Respon
             let Some(name) = (s(&b, "kind") == "font").then(|| safe_font_name(&s(&b, "file"))).flatten() else {
                 return err(400, m("Fichier inconnu.", "Unknown file."));
             };
-            let _ = std::fs::remove_file(app.paths.fonts.join(name));
+            let _ = tokio::fs::remove_file(app.paths.fonts.join(name)).await;
             app.update(|i| {
                 i.assets_version = now_ms();
                 i.broadcast();
@@ -718,7 +744,7 @@ async fn diagnostics(app: &Arc<App>) -> String {
         format!("Discord : {}  {msg_en}", snap["status"].as_str().unwrap_or("")),
         format!("Salon vocal : {}  ({} personne(s))", if snap["channel"].is_null() { "aucun" } else { "oui" }, snap["members"].as_array().map_or(0, Vec::len)),
         format!("League : {}  {league_note}", snap["league"]["status"].as_str().unwrap_or("")),
-        format!("DPM : {}   extensions autorisées : {}", snap["dpm"], if ext == 0 { "toutes".to_string() } else { ext.to_string() }),
+        format!("DPM : {}   extensions autorisées : officielle + {ext}", snap["dpm"]),
         format!("Serveur DPM : {}", crate::config::dpm_api(&app.paths)),
         format!("Profils : {}   mise à jour : {}", snap["profiles"].as_object().map_or(0, |o| o.len()), snap["update"]),
         String::new(),
@@ -872,10 +898,23 @@ mod tests {
         h.insert(header::ORIGIN, "http://evil.com".parse().unwrap());
         assert!(!is_local(&h, 47474));
         h.insert(header::ORIGIN, "chrome-extension://abcdefghijklmnopabcdefghijklmnop".parse().unwrap());
-        assert!(is_extension(&h, 47474, &[]));
+        assert!(!is_extension(&h, 47474, &[]), "liste vide : seule l'extension officielle passe");
         assert!(!is_extension(&h, 47474, &["pppppppppppppppppppppppppppppppp".into()]));
+        assert!(is_extension(&h, 47474, &["abcdefghijklmnopabcdefghijklmnop".into()]), "extension ajoutée dans config.json");
+        h.insert(header::ORIGIN, format!("chrome-extension://{OFFICIAL_EXTENSION_ID}").parse().unwrap());
+        assert!(is_extension(&h, 47474, &[]), "extension officielle autorisée par défaut");
+        assert!(is_extension(&h, 47474, &["pppppppppppppppppppppppppppppppp".into()]), "les ajouts ne la retirent pas");
         h.insert(header::HOST, "evil.com:47474".parse().unwrap());
         assert!(!host_ok(&h, 47474));
+    }
+
+    #[test]
+    fn settings_page_cannot_be_framed() {
+        let r = page_no_frame("settings.html");
+        assert_eq!(r.headers()[header::X_FRAME_OPTIONS], "DENY");
+        assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], "frame-ancestors 'none'");
+        let o = asset("overlay.html", "text/html; charset=utf-8");
+        assert!(o.headers().get(header::X_FRAME_OPTIONS).is_none(), "OBS et l'aperçu affichent l'overlay dans un cadre");
     }
 
     #[test]

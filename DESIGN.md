@@ -11,10 +11,17 @@ The settings app (`settings.html`) is a sibling of [dpm.lol](https://dpm.lol) an
 | `--panel` / `--panel2` | `#1b1e25` / `#232731` | Cards / secondary buttons, active chips |
 | `--field` | `#171a20` | Inputs |
 | `--line` / `--line2` | white 8% / 14% | Hairlines / control borders |
-| `--text` / `--dim` / `--faint` | `#f3f4f8` / `#9b9ea6` / `#686b72` | Text levels |
+| `--text` / `--dim` / `--faint` | `#f3f4f8` / `#9b9ea6` / `#84878f` | Text levels (`--faint` ≥ 4.5:1 on bg, panel and field: 5.05 / 4.64 / 4.85) |
 | `--accent` / `--accent2` | `#a6b0f2` / `#7989ec` | Selection, links, values, default buttons (dark text) |
 | `--gold` | `#ffd47d` | The one primary action per view (dark text); renamed people and manual roles |
 | `--ok` / `--warn` / `--bad` | `#4ac97e` / `#ffb547` / `#f7665e` | Talking, waiting, muted/errors/destructive |
+| `--accent-hi` / `--gold-hi` | `#bcc4f7` / `#ffdf9c` | Hover of default / primary buttons |
+| `--on-accent` / `--on-gold` / `--on-ok` | `#12141c` / `#1d1606` / `#06180d` | Dark text on periwinkle, gold and green fills |
+| `--panel-hi` / `--panel2-hi` | `#1f232b` / `#2b303c` | Hover of people rows / ghost buttons |
+| `--info-bg` | `#1d2140` | Update bar |
+| `--scroll` / `--avatar-stub` | `#343843` / `#8a8f99` | Scrollbar thumb / avatar stand-in in preset thumbnails |
+
+Preview backdrops (`#3a4654` game, `#0d0f10` dark, `#d9dce3` light, `#00b140` OBS green) and the preset definitions are data describing real-world scenes, not theme, and stay literal.
 
 ## Type
 

@@ -11,12 +11,14 @@
   :root {
     --bg: #131619; --bar: #0d0f10; --panel: #1b1e25; --panel2: #232731; --field: #171a20;
     --line: rgba(255, 255, 255, .08); --line2: rgba(255, 255, 255, .14);
-    --text: #f3f4f8; --dim: #9b9ea6; --faint: #686b72;
+    --text: #f3f4f8; --dim: #9b9ea6; --faint: #84878f;
     --accent: #a6b0f2; --accent2: #7989ec; --gold: #ffd47d; --ok: #4ac97e; --warn: #ffb547; --bad: #f7665e;
+    --accent-hi: #bcc4f7; --gold-hi: #ffdf9c; --on-accent: #12141c; --on-gold: #1d1606; --on-ok: #06180d;
+    --panel-hi: #1f232b; --panel2-hi: #2b303c; --info-bg: #1d2140; --scroll: #343843; --avatar-stub: #8a8f99;
     --r: 6px;
   }
   * { box-sizing: border-box; }
-  html { scrollbar-color: #343843 var(--bg); accent-color: var(--accent2); }
+  html { scrollbar-color: var(--scroll) var(--bg); accent-color: var(--accent2); }
   ::selection { background: rgba(121, 137, 236, .45); color: #fff; }
   body { margin: 0; color: var(--text); font: 14px/1.5 "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
          background: radial-gradient(1100px 420px at 70% -180px, rgba(121, 137, 236, .13), transparent 70%), var(--bg); min-height: 100vh; }
@@ -34,7 +36,7 @@
   #statusText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52vw; }
   #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
   .spacer { flex: 1; }
-  #updateBar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; background: #1d2140; border-bottom: 1px solid rgba(166, 176, 242, .35); padding: 9px 24px; font-size: 14px; }
+  #updateBar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; background: var(--info-bg); border-bottom: 1px solid rgba(166, 176, 242, .35); padding: 9px 24px; font-size: 14px; }
   #updateBar a { font-weight: 700; }
   #updateState { color: var(--dim); }
 
@@ -53,12 +55,12 @@
   input[type=range] { width: 150px; }
   input[type=checkbox] { width: 18px; height: 18px; cursor: pointer; }
   .val { width: 44px; text-align: right; color: var(--dim); }
-  button { background: var(--accent); color: #12141c; border: 0; border-radius: var(--r); padding: 8px 14px; font: inherit; font-weight: 700; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
-  button:hover { background: #bcc4f7; }
-  button.primary { background: var(--gold); color: #1d1606; }
-  button.primary:hover { background: #ffdf9c; }
+  button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--r); padding: 8px 14px; font: inherit; font-weight: 700; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+  button:hover { background: var(--accent-hi); }
+  button.primary { background: var(--gold); color: var(--on-gold); }
+  button.primary:hover { background: var(--gold-hi); }
   button.ghost { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font-weight: 600; }
-  button.ghost:hover { background: #2b303c; border-color: rgba(255, 255, 255, .24); }
+  button.ghost:hover { background: var(--panel2-hi); border-color: rgba(255, 255, 255, .24); }
   button:disabled { opacity: .35; cursor: default; }
   .askbox { margin-top: 12px; padding: 12px 14px; border: 1px solid rgba(247, 102, 94, .35); border-radius: 10px; background: rgba(247, 102, 94, .06); }
   .askbox p { margin: 0 0 10px; line-height: 1.5; }
@@ -96,17 +98,19 @@
                   color: var(--dim); font-weight: 700; padding: 10px 12px 9px; margin-bottom: -1px; }
   .ptabs button:hover { color: var(--text); background: none; }
   .ptabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
-  .count { min-width: 20px; padding: 0 6px; border-radius: 4px; background: var(--accent); color: #12141c; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
-  .count.live { background: var(--ok); color: #06180d; }
+  .count { min-width: 20px; padding: 0 6px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+  .count.live { background: var(--ok); color: var(--on-ok); }
 
   /* ---------- Personnes : un classement DPM qu'on peut modifier ---------- */
   #leagueInfo { margin-bottom: 10px; font-size: 12.5px; }
   .dpmrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
   .dpmdot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); flex: none; }
-  .dpmdot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-  .dpmdot.bad { background: var(--bad, #f7665e); }
+  .dpmdot.on { background: var(--ok); }
+  .dpmdot.bad { background: var(--bad); }
   .linkbtn { background: none; border: 0; padding: 0; color: var(--accent2); font: inherit; font-weight: 500; font-size: 12.5px; cursor: pointer; }
   .linkbtn:hover { text-decoration: underline; }
+  /* Cible de 24 px de haut sans agrandir la ligne */
+  .dpmrow .linkbtn { display: inline-flex; align-items: center; min-height: 24px; margin: -3px 0; }
   .dpmsetup { margin: 4px 0 12px; }
   .dpmsetup p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; }
   .dpmsetup .inline { display: flex; gap: 8px; }
@@ -117,7 +121,7 @@
   #people { display: flex; flex-direction: column; margin: 0 -18px; }
   .person { display: grid; grid-template-columns: 40px 36px minmax(0, 1fr) 124px 34px; align-items: center; gap: 10px; padding: 8px 18px; border-top: 1px solid var(--line); background: var(--panel); }
   .person:first-child { border-top: 0; }
-  .person:hover { background: #1f232b; }
+  .person:hover { background: var(--panel-hi); }
   /* Poignée toujours visible (souris et doigt) : grip + numéro. Rangé par rôle : cadenas à la place du grip. */
   .person .handle { width: 40px; height: 32px; padding: 0 4px; display: flex; align-items: center; justify-content: center; gap: 5px; background: none; border: 1px solid transparent; color: var(--dim); font-weight: 800; font-size: 13px; cursor: grab; touch-action: none; }
   .person .handle:hover { background: var(--panel2); border-color: var(--line2); color: var(--text); }
@@ -139,7 +143,7 @@
   .person .who input:not(:placeholder-shown) { color: var(--gold); }
   .person .meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; }
   .person .pill { display: none; border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 800; line-height: 17px; }
-  .person.speaking .pill.talk { display: inline-block; background: var(--ok); color: #06180d; }
+  .person.speaking .pill.talk { display: inline-block; background: var(--ok); color: var(--on-ok); }
   .person.muted .pill.talk { display: none !important; }
   .person .pill.mstate { background: rgba(247, 102, 94, .15); color: var(--bad); }
   .person .pill.mstate:not(:empty) { display: inline-block; }
@@ -189,7 +193,7 @@
   .preset .mini.row { flex-direction: row; align-items: center; justify-content: flex-start; }
   .preset .card { display: flex; align-items: center; gap: 5px; padding: 2px 7px 2px 2px; border-radius: 999px; width: max-content; font-size: 10px; }
   .preset .mini.row .card { padding: 2px; }
-  .preset .dot { width: 14px; height: 14px; flex: none; background: #8a8f99; }
+  .preset .dot { width: 14px; height: 14px; flex: none; background: var(--avatar-stub); }
   .preset .lbl { font-size: 12.5px; }
 
   /* ---------- Profils et aperçu ---------- */
@@ -232,12 +236,12 @@
   .wz-dots i { flex: 1; height: 4px; border-radius: 99px; background: var(--line2); }
   .wz-dots i.on { background: var(--accent); }
   .wz-dots i.done { background: var(--ok); }
-  .wz h3 { margin: 0 0 8px; font-size: 18px; font-weight: 800; }
+  .wz h2 { margin: 0 0 8px; font-size: 18px; font-weight: 800; letter-spacing: normal; }
   .wz p { margin: 0 0 12px; }
   .wz ol { color: var(--text); padding-left: 22px; margin: 0 0 16px; }
   .wz ol li { margin-bottom: 9px; }
   .wz .k { display: inline-block; background: var(--panel2); border: 1px solid var(--line2); border-radius: 5px; padding: 0 7px; font-weight: 700; font-size: 14px; white-space: nowrap; }
-  .wz .big { display: block; text-align: center; background: var(--gold); color: #1d1606; text-decoration: none; font-weight: 800; padding: 13px; border-radius: 8px; margin-bottom: 12px; }
+  .wz .big { display: block; text-align: center; background: var(--gold); color: var(--on-gold); text-decoration: none; font-weight: 800; padding: 13px; border-radius: 8px; margin-bottom: 12px; }
   .wz .tip { color: var(--dim); font-size: 13.5px; }
   .wz label { display: block; margin: 14px 0 6px; }
   .wz input { font-size: 15px; padding: 10px 12px; }
@@ -273,17 +277,19 @@
   .wz-nav button { padding: 10px 18px; }
   #updateBar button { padding: 4px 12px; }
   header select { padding: 6px 8px; background: var(--panel); }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
 <header>
   <img src="/icon.png" alt="" width="34" height="34" style="border-radius:9px">
   <h1><b>Voice Overlay</b><small>Caillou feat Claude</small></h1>
-  <div id="status"><span id="dot"></span><span id="statusText">…</span></div>
+  <div id="status"><span id="dot"></span><span id="statusText" role="status" aria-live="polite">…</span></div>
   <span class="spacer"></span>
   <select id="langSel" aria-label="Langue / Language"><option value="fr">Français</option><option value="en">English</option></select>
 </header>
-<div id="updateBar" hidden><span id="updateText"></span><a id="updateLink" target="_blank" rel="noopener" data-t="download"></a><button class="primary" id="updateInstall" data-t="updInstall" hidden></button><span id="updateState"></span></div>
+<div id="updateBar" hidden><span id="updateText"></span><a id="updateLink" target="_blank" rel="noopener" data-t="download"></a><button class="primary" id="updateInstall" data-t="updInstall" hidden></button><span id="updateState" aria-live="polite"></span></div>
+<div id="announce" class="sr-only" role="status" aria-live="polite"></div>
 
 <div id="wizard" hidden>
   <div class="wz" role="dialog">
@@ -295,16 +301,16 @@
     <div class="wz-dots" id="wzDots"></div>
 
     <div class="wz-step" id="wzS0">
-      <h3 data-t="w1Title"></h3>
+      <h2 data-t="w1Title"></h2>
       <p class="wz-why" data-t="w1Why"></p>
       <a class="big" href="https://discord.com/developers/applications" target="_blank" rel="noopener" data-t="w1Open"></a>
       <ol class="wz-list"><li data-t="w1a"></li><li data-t="w1b"></li><li data-t="w1c"></li></ol>
       <label for="cid" data-t="w1IdLabel"></label>
-      <div class="field"><input type="text" id="cid" autocomplete="off" spellcheck="false" inputmode="numeric" data-tp="w1IdPh"><span class="fieldok" id="cidOk" hidden></span></div>
+      <div class="field"><input type="text" id="cid" autocomplete="off" spellcheck="false" inputmode="numeric" data-tp="w1IdPh" aria-describedby="cidHint"><span class="fieldok" id="cidOk" hidden></span></div>
       <p class="wz-hint" id="cidHint"></p>
     </div>
     <div class="wz-step" id="wzS1" hidden>
-      <h3 data-t="w2Title"></h3>
+      <h2 data-t="w2Title"></h2>
       <a class="big" id="wzOauth" href="https://discord.com/developers/applications" target="_blank" rel="noopener" data-t="w2Open"></a>
       <div class="task"><span class="tnum">A</span><div>
         <p data-t="w2a"></p>
@@ -313,13 +319,13 @@
       </div></div>
       <div class="task"><span class="tnum">B</span><div>
         <p data-t="w2b"></p>
-        <div class="field"><input type="password" id="csecret" autocomplete="off" spellcheck="false" data-tp="w2bPh"><span class="fieldok" id="csecretOk" hidden></span></div>
+        <div class="field"><input type="password" id="csecret" autocomplete="off" spellcheck="false" data-tp="w2bPh" aria-labelledby="csecretLbl" aria-describedby="csecretHint"><span class="fieldok" id="csecretOk" hidden></span></div>
         <p class="wz-hint" id="csecretHint"></p>
       </div></div>
       <p class="tip" data-t="w2Tip"></p>
     </div>
     <div class="wz-step" id="wzS2" hidden>
-      <div class="wz-state"><div id="wzIcon"></div><h3 id="wzTitle"></h3><p id="wzText"></p></div>
+      <div class="wz-state"><div id="wzIcon"></div><h2 id="wzTitle"></h2><p id="wzText"></p></div>
       <ul class="wz-tips" id="wzTips" hidden></ul>
       <div class="wz-actions" id="wzFail" hidden>
         <button class="ghost" id="wzFix" data-t="fixCodes"></button>
@@ -327,13 +333,13 @@
       </div>
     </div>
     <div class="wz-step" id="wzS3" hidden>
-      <div class="wz-state"><div id="wzDoneIcon"></div><h3 id="wzDoneTitle"></h3><p data-t="w4Text"></p></div>
+      <div class="wz-state"><div id="wzDoneIcon"></div><h2 id="wzDoneTitle"></h2><p data-t="w4Text"></p></div>
       <div class="wz-actions"><button class="primary" id="wzFinish" data-t="w4Later"></button></div>
       <p class="tip" style="text-align:center;margin-top:14px" data-t="w4Manual"></p>
       <div class="copybox"><code id="wzUrl"></code><button data-copy="" data-t="copy"></button></div>
     </div>
 
-    <p class="err" id="wzErr"></p>
+    <p class="err" id="wzErr" role="alert"></p>
     <div class="wz-nav"><button class="ghost" id="wzBack" data-t="back"></button><span class="spacer"></span><button class="primary" id="wzNext"></button></div>
   </div>
 </div>
@@ -350,11 +356,11 @@
 
     <div class="pane" id="pane-people" role="tabpanel" aria-labelledby="tab-people">
       <section>
-        <div class="dpmrow"><span class="dpmdot" id="dpmDot"></span><span id="dpmText"></span><button class="linkbtn" id="dpmEdit"></button><a class="linkbtn" id="dpmInstall" href="https://chromewebstore.google.com/detail/dpm-inhouse-widgets/khnimgnoiabllfkfmdmmpfnngdbcbjie" target="_blank" rel="noopener" data-t="dpmInstall" hidden></a></div>
+        <div class="dpmrow"><span class="dpmdot" id="dpmDot"></span><span id="dpmText" role="status" aria-live="polite"></span><button class="linkbtn" id="dpmEdit"></button><a class="linkbtn" id="dpmInstall" href="https://chromewebstore.google.com/detail/dpm-inhouse-widgets/khnimgnoiabllfkfmdmmpfnngdbcbjie" target="_blank" rel="noopener" data-t="dpmInstall" hidden></a></div>
         <div class="dpmsetup" id="dpmSetup" hidden>
-          <p class="muted" data-t="dpmTokenHelp"></p>
-          <div class="inline"><input type="password" id="dpmToken" autocomplete="off" spellcheck="false"><button class="primary" id="dpmSave" data-t="dpmSave"></button><button class="ghost danger" id="dpmRemove" data-t="dpmRemove"></button></div>
-          <p class="err" id="dpmMsg"></p>
+          <p class="muted" id="dpmTokenHelp" data-t="dpmTokenHelp"></p>
+          <div class="inline"><input type="password" id="dpmToken" autocomplete="off" spellcheck="false" data-tl="dpmTokenLabel" aria-describedby="dpmTokenHelp dpmMsg"><button class="primary" id="dpmSave" data-t="dpmSave"></button><button class="ghost danger" id="dpmRemove" data-t="dpmRemove"></button></div>
+          <p class="err" id="dpmMsg" aria-live="polite"></p>
         </div>
         <p class="muted" id="leagueInfo"></p>
         <p class="empty" id="peopleEmpty" data-t="peopleEmpty"></p>
@@ -396,7 +402,7 @@
           <button class="ghost" id="importBtn" data-t="importBtn"></button>
           <input type="file" id="importPicker" accept=".json" hidden>
         </div>
-        <p class="err" id="importMsg"></p>
+        <p class="err" id="importMsg" aria-live="polite"></p>
       </details>
       <div class="row endrow"><span><span data-t="resetLabel"></span><small data-t="resetHelp"></small></span><button class="ghost danger" id="resetBtn" data-t="resetBtn"></button></div>
      </div>
@@ -422,7 +428,7 @@
         <div class="row"><span><label for="igOn" data-t="igOn"></label><small data-t="igOnHelp"></small></span><input type="checkbox" id="igOn"></div>
         <div id="igMore">
           <div class="row"><span><span data-t="igKey"></span><small data-t="igKeyHelp"></small></span><button class="ghost" id="igKey"></button></div>
-          <p class="err" id="igKeyMsg"></p>
+          <p class="err" id="igKeyMsg" aria-live="polite"></p>
           <div class="row"><span><span data-t="igPlace"></span><small data-t="igPlaceHelp"></small></span><button class="ghost" id="igPlace"></button></div>
           <div class="row"><span><span data-t="igReset"></span><small data-t="igResetHelp"></small></span><button class="ghost" id="igReset" data-t="igResetBtn"></button></div>
         </div>
@@ -467,6 +473,11 @@
     return e;
   }
   const K = s => `<span class="k">${s}</span>`;
+  // N'écrit que si le texte change : une zone « live » ne répète pas la même chose à chaque événement.
+  const setText = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+  // Annonce courte pour les lecteurs d'écran (copié, importé…), même si c'est le même texte qu'avant.
+  let announceT;
+  const announce = t => { const a = $('announce'); a.textContent = ''; clearTimeout(announceT); announceT = setTimeout(() => (a.textContent = t), 60); };
 
   // ---------- Textes (français / anglais) ----------
   const L = {
@@ -506,7 +517,7 @@
       w2Open: 'Ouvrir la page OAuth2 de mon appli ↗',
       w2a: `<b>Redirections :</b> clique sur ${K('Ajouter Redirect')} et colle cette adresse dans la case qui apparaît :`,
       w2aSave: `Puis clique sur le bouton vert ${K('Enregistrer les modifications')} en bas de l\'écran.`,
-      w2b: `<b>Clé secrète du client :</b> clique sur ${K('Réinitialiser la clé secrète')}, puis ${K('Oui, fais-le !')} (Discord peut demander ton code de double authentification). Clique sur l\'icône de copie à droite de la case, puis colle ici :`,
+      w2b: `<b id="csecretLbl">Clé secrète du client :</b> clique sur ${K('Réinitialiser la clé secrète')}, puis ${K('Oui, fais-le !')} (Discord peut demander ton code de double authentification). Clique sur l\'icône de copie à droite de la case, puis colle ici :`,
       w2bPh: 'Colle la clé secrète', wz3Keep: 'Laisse vide pour garder la clé secrète actuelle',
       secretOk: 'C\'est bon.', secretKeep: 'La clé secrète actuelle sera gardée.',
       secretIsId: 'Ça, c\'est l\'identifiant. Il faut la clé secrète : lettres et chiffres, 32 caractères.',
@@ -545,7 +556,7 @@
       dpmPending: 'Connexion au serveur DPM…', dpmBad: 'Jeton DPM refusé (il a peut-être été régénéré)', dpmOffline: 'Serveur DPM injoignable',
       dpmLink: 'Relier', dpmChange: 'Changer le jeton', dpmInstall: 'Installer l\'extension ↗', dpmSave: 'Relier', dpmRemove: 'Retirer',
       dpmTokenHelp: 'Dans l\'extension DPM, ouvre la page des widgets OBS et copie l\'adresse d\'un widget (elle contient /w/…), puis colle-la ici. L\'appli lira ton lobby sur le serveur de l\'extension : garde l\'onglet du lobby ouvert sur inhouse.dpm.lol.',
-      dpmTokenPh: 'Adresse d\'un widget ou jeton',
+      dpmTokenPh: 'Adresse d\'un widget ou jeton', dpmTokenLabel: 'Jeton du pont DPM (adresse d\'un widget)',
       rolesNote: 'La détection automatique des rôles (DPM et League) n\'est pas parfaite : si un rôle est mal attribué, choisis le bon dans le menu de la personne. Un rôle choisi à la main passe toujours avant la détection.',
       linksReset: n => `Oublier les liens Discord ↔ League (${n})`, unlink: 'oublier',
       linksWhy: n => `Pendant tes lobbies inhouse.dpm.lol, l'appli apprend quel compte Discord correspond à quel Riot ID (${n} lien${n > 1 ? 's' : ''} pour l'instant). C'est ce qui lui permet de mettre le bon rôle à chacun dès la game suivante. Si tu les oublies, elle devra tout réapprendre au prochain lobby. Tes renommages, ton ordre et les rôles choisis à la main ne changent pas.`,
@@ -577,6 +588,8 @@
       updInstall: 'Installer maintenant', updDownloading: 'Téléchargement…', updRestarting: 'Installation, l\'appli redémarre…',
       updError: e => `La mise à jour a échoué : ${e || 'erreur inconnue'}. Utilise le lien de téléchargement.`,
       drag: 'Glisser pour changer l\'ordre (ou flèches haut/bas du clavier)', dragLocked: 'Rangé automatiquement selon son rôle',
+      dragFor: n => `Déplacer ${n} : glisser, ou flèches haut/bas du clavier`, dragLockedFor: n => `${n} : rangé automatiquement selon son rôle`,
+      roleFor: n => `Rôle de ${n}`, nameFor: n => `Nom affiché de ${n}`, hideOnFor: n => `Masquer ${n} de l'overlay`, hideOffFor: n => `Afficher ${n} dans l'overlay`, unlinkFor: n => `Oublier le Riot ID de ${n}`,
       presetTitle: 'Styles prêts à l\'emploi', presetHelp: 'S\'applique au profil sélectionné. Ton titre, tes options d\'affichage et ton CSS ne bougent pas.',
       presetUndo: '↶ Annuler le style', presetNames: { classic: 'Discord', minimal: 'Minimal', esport: 'Esport rouge', light: 'Clair', hextech: 'Hextech' },
       diagLabel: 'Diagnostic', diagHelp: 'Copie un rapport à envoyer si quelque chose ne marche pas. Il contient les noms des personnes du vocal, mais aucun mot de passe ni code Discord.',
@@ -618,7 +631,7 @@
       w2Open: 'Open my app\'s OAuth2 page ↗',
       w2a: `<b>Redirects:</b> click ${K('Add Redirect')} and paste this address in the box that appears:`,
       w2aSave: `Then click the green ${K('Save Changes')} button at the bottom of the screen.`,
-      w2b: `<b>Client Secret:</b> click ${K('Reset Secret')}, then ${K('Yes, do it!')} (Discord may ask for your two-factor code). Click the copy icon on the right of the box, then paste here:`,
+      w2b: `<b id="csecretLbl">Client Secret:</b> click ${K('Reset Secret')}, then ${K('Yes, do it!')} (Discord may ask for your two-factor code). Click the copy icon on the right of the box, then paste here:`,
       w2bPh: 'Paste the Client Secret', wz3Keep: 'Leave empty to keep the current Secret',
       secretOk: 'Looks good.', secretKeep: 'The current Secret will be kept.',
       secretIsId: 'That\'s the Application ID. This needs the Client Secret: letters and digits, 32 characters.',
@@ -657,7 +670,7 @@
       dpmPending: 'Connecting to the DPM server…', dpmBad: 'DPM token refused (it may have been regenerated)', dpmOffline: 'DPM server unreachable',
       dpmLink: 'Link', dpmChange: 'Change token', dpmInstall: 'Install the extension ↗', dpmSave: 'Link', dpmRemove: 'Remove',
       dpmTokenHelp: 'In the DPM extension, open the OBS widgets page and copy the address of a widget (it contains /w/…), then paste it here. The app will read your lobby from the extension\'s server: keep the lobby tab open on inhouse.dpm.lol.',
-      dpmTokenPh: 'Widget address or token',
+      dpmTokenPh: 'Widget address or token', dpmTokenLabel: 'DPM bridge token (widget address)',
       rolesNote: 'Automatic role detection (DPM and League) isn\'t perfect: if a role is wrong, pick the right one in the person\'s menu. A role picked by hand always wins over detection.',
       linksReset: n => `Forget Discord ↔ League links (${n})`, unlink: 'forget',
       linksWhy: n => `During your inhouse.dpm.lol lobbies, the app learns which Discord account matches which Riot ID (${n} link${n > 1 ? 's' : ''} so far). That's how it gives everyone the right role from the next game on. If you forget them, it will have to learn them again at the next lobby. Your renames, your order and the roles you picked by hand don't change.`,
@@ -689,6 +702,8 @@
       updInstall: 'Install now', updDownloading: 'Downloading…', updRestarting: 'Installing, the app is restarting…',
       updError: e => `The update failed: ${e || 'unknown error'}. Use the download link.`,
       drag: 'Drag to reorder (or use the up/down arrow keys)', dragLocked: 'Sorted automatically by role',
+      dragFor: n => `Move ${n}: drag, or use the up/down arrow keys`, dragLockedFor: n => `${n}: sorted automatically by role`,
+      roleFor: n => `Role for ${n}`, nameFor: n => `Displayed name for ${n}`, hideOnFor: n => `Hide ${n} from the overlay`, hideOffFor: n => `Show ${n} in the overlay`, unlinkFor: n => `Forget ${n}'s Riot ID`,
       presetTitle: 'Ready-made styles', presetHelp: 'Applies to the selected profile. Your title, display options and CSS stay as they are.',
       presetUndo: '↶ Undo style', presetNames: { classic: 'Discord', minimal: 'Minimal', esport: 'Esport red', light: 'Light', hextech: 'Hextech' },
       diagLabel: 'Diagnostics', diagHelp: 'Copies a report to send if something doesn\'t work. It includes the names of people in your voice channel, but no passwords or Discord codes.',
@@ -1117,6 +1132,7 @@
     if (!copied) { box.focus(); box.select(); }
     $('diagMsg').textContent = copied ? S.diagCopied : S.diagShown;
     $('diagMsg').hidden = false;
+    announce($('diagMsg').textContent);
   }
 
   // ---------- État de la connexion ----------
@@ -1126,7 +1142,7 @@
     let t = S.status[s.status] || S.status.starting;
     if (s.status === 'connected') t = S.status.connected(s.user, s.channel && s.channel.name, s.members.length);
     else if (s.status === 'error') t = msg(s.statusMsg);
-    $('statusText').textContent = t;
+    setText($('statusText'), t);
     $('dot').style.background = COLORS[s.status] || COLORS.starting;
     $('updateBar').hidden = !s.update;
     if (s.update) {
@@ -1204,8 +1220,8 @@
     const conn = !!d.connected, srv = d.server || '';
     $('dpmDot').classList.toggle('on', !!conn);
     $('dpmDot').classList.toggle('bad', !conn && (srv === 'badToken' || srv === 'offline'));
-    $('dpmText').textContent = conn ? (srv === 'noLobby' && !d.lobby ? S.dpmWait : S.dpmOn)
-      : srv === 'badToken' ? S.dpmBad : srv === 'offline' ? S.dpmOffline : d.serverSet ? S.dpmPending : S.dpmOff;
+    setText($('dpmText'), conn ? (srv === 'noLobby' && !d.lobby ? S.dpmWait : S.dpmOn)
+      : srv === 'badToken' ? S.dpmBad : srv === 'offline' ? S.dpmOffline : d.serverSet ? S.dpmPending : S.dpmOff);
     dpmSet = !!d.serverSet;
     $('dpmEdit').textContent = dpmSet ? S.dpmChange : S.dpmLink;
     // Envoi direct de l'extension sans jeton : rien à relier.
@@ -1236,7 +1252,6 @@
         const av = el('span', { className: 'av' }, img);
         const name = el('input', { type: 'text', maxLength: 40 });
         name.dataset.pid = m.id;
-        name.setAttribute('aria-label', S.shownName);
         let t;
         name.oninput = () => { clearTimeout(t); t = setTimeout(() => post('/api/person', { id: m.id, name: name.value }), 150); };
         name.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') name.blur(); };
@@ -1277,8 +1292,12 @@
       if (document.activeElement !== r.name && r.name.value !== custom) r.name.value = custom;
       r.num.textContent = idx + 1;
       r.hide.setAttribute('aria-pressed', m.hidden);
+      // Noms accessibles propres à chaque ligne (sinon toutes les lignes s'annoncent pareil).
+      const who = m.name || m.realName || '';
       r.hide.title = m.hidden ? S.hideOff : S.hideOn;
-      r.hide.setAttribute('aria-label', r.hide.title);
+      r.hide.setAttribute('aria-label', m.hidden ? S.hideOffFor(who) : S.hideOnFor(who));
+      r.name.setAttribute('aria-label', S.nameFor(m.realName || who));
+      r.role.setAttribute('aria-label', S.roleFor(who));
       r.mstate.textContent = m.deaf ? S.deafened : m.mute ? S.muted : '';
       r.row.classList.toggle('muted', !!(m.mute || m.deaf));
       const side = m.side === 'blue' ? (lang === 'fr' ? 'Bleu' : 'Blue') : m.side === 'red' ? (lang === 'fr' ? 'Rouge' : 'Red') : '';
@@ -1288,12 +1307,14 @@
         r.riot.textContent = '';
         if (riotTxt) {
           // Le Riot ID peut être coupé par « … », jamais le bouton « oublier ».
-          const x = el('button', { className: 'ghost', textContent: S.unlink });
+          const x = el('button', { className: 'ghost', type: 'button', textContent: S.unlink });
           x.onclick = () => post('/api/dpm-forget', { id: m.id });
           r.riot.append(el('span', { className: 'txt', textContent: riotTxt, title: riotTxt }), x);
         }
       }
       r.riot.hidden = !riotTxt;
+      const unlinkBtn = r.riot.querySelector('button');
+      if (unlinkBtn) unlinkBtn.setAttribute('aria-label', S.unlinkFor(who));
       r.role.classList.toggle('set', !!m.manualRole);
       r.role.options[0].textContent = S.roleAuto(m.autoRole ? ({ top: 'TOP', jungle: 'JGL', mid: 'MID', adc: 'ADC', support: 'SUP' })[m.autoRole] : '');
       if (document.activeElement !== r.role) r.role.value = m.manualRole;
@@ -1301,7 +1322,7 @@
       r.handle.disabled = !!m.role;
       r.row.dataset.locked = m.role ? '1' : '';
       r.handle.title = m.role ? S.dragLocked : S.drag;
-      r.handle.setAttribute('aria-label', r.handle.title);
+      r.handle.setAttribute('aria-label', m.role ? S.dragLockedFor(who) : S.dragFor(who));
       r.row.classList.toggle('off', m.hidden);
       r.row.classList.toggle('speaking', m.speaking);
     });
@@ -1458,6 +1479,7 @@
       try { await navigator.clipboard.writeText(text); } catch {}
       const old = b.textContent;
       b.textContent = S.copied;
+      announce(S.copied);
       setTimeout(() => (b.textContent = old), 1500);
     };
     const bgs = [...document.querySelectorAll('[data-bg]')];
@@ -1550,6 +1572,7 @@
     document.documentElement.lang = lang;
     for (const e of document.querySelectorAll('[data-t]')) e.innerHTML = S[e.dataset.t];
     for (const e of document.querySelectorAll('[data-tp]')) e.placeholder = S[e.dataset.tp];
+    for (const e of document.querySelectorAll('[data-tl]')) e.setAttribute('aria-label', S[e.dataset.tl]);
 
     $('cid').value = s.clientId || '';
     wz.hasConfig = !!s.hasConfig; wz.savedId = s.clientId || '';
@@ -1583,7 +1606,7 @@
     });
     es.onerror = () => {
       // Pendant une mise à jour, l'appli redémarre : la page se reconnecte toute seule.
-      $('statusText').textContent = updating ? S.updRestarting : S.status.closed;
+      setText($('statusText'), updating ? S.updRestarting : S.status.closed);
       $('dot').style.background = updating ? 'var(--warn)' : 'var(--bad)';
     };
   })();

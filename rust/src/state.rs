@@ -101,7 +101,7 @@ pub struct Dpm {
     pub server_token: String,
     /// "" (pas encore de réponse), "ok", "noLobby", "badToken", "offline"
     pub server_status: String,
-    /// liens oubliés à la main : « idDiscord|riotKey », pas recréés avant le prochain lobby
+    /// liens oubliés à la main : « idDiscord|riotKey », pas recréés de toute la session
     pub blocked: HashSet<String>,
 }
 
@@ -138,7 +138,13 @@ pub struct Inner {
     dirty: bool,
     speaking_dirty: bool,
     people_dirty: bool,
+    /// Dernière fois que de simples rafraîchissements de `last_seen` ont été envoyés au disque.
+    last_seen_saved: i64,
 }
+
+/// Les personnes encore là voient leur `last_seen` remis à jour toutes les 20 s ; on ne l'écrit
+/// sur le disque qu'au plus toutes les 5 minutes (il est aussi écrit à la fermeture de l'appli).
+const LAST_SEEN_SAVE_MS: i64 = 5 * 60_000;
 
 impl Inner {
     pub fn new(loaded: settings::Loaded, demo: bool) -> Self {
@@ -169,6 +175,7 @@ impl Inner {
             dirty: false,
             speaking_dirty: false,
             people_dirty: false,
+            last_seen_saved: now_ms(),
         }
     }
 
@@ -377,20 +384,37 @@ impl Inner {
     pub fn prune_people(&mut self) {
         let now = now_ms();
         let tracked: HashSet<String> = self.custom.keys().cloned().chain(self.order.iter().cloned()).collect();
+        // `changed` : entrées ajoutées ou retirées (à écrire) ; `refreshed` : heures remises à jour seulement.
+        let mut changed = false;
+        let mut refreshed = false;
         for id in &tracked {
-            if self.has_member(id) || !self.last_seen.contains_key(id) {
+            if !self.last_seen.contains_key(id) {
                 self.last_seen.insert(id.clone(), now);
+                changed = true;
+            } else if self.has_member(id) {
+                self.last_seen.insert(id.clone(), now);
+                refreshed = true;
             }
         }
+        let n = self.last_seen.len();
         self.last_seen.retain(|id, _| tracked.contains(id));
-        self.save_people_soon();
+        changed |= self.last_seen.len() != n;
         // Pendant une coupure avec Discord, on ne sait pas qui est là : on n'efface rien.
         let live = self.status == "connected" || self.status == "demo";
-        if !live || self.forget_after < 0 {
-            return;
+        if live && self.forget_after >= 0 {
+            changed |= self.forget_gone(&tracked, now);
         }
+        if changed || (refreshed && now - self.last_seen_saved >= LAST_SEEN_SAVE_MS) {
+            self.last_seen_saved = now;
+            self.save_people_soon();
+        }
+    }
+
+    /// Efface les personnes parties depuis trop longtemps. `true` si quelque chose a été effacé.
+    fn forget_gone(&mut self, tracked: &HashSet<String>, now: i64) -> bool {
+        let before = (self.custom.len(), self.last_seen.len(), self.order.len());
         let limit = self.forget_after * 60_000;
-        for id in &tracked {
+        for id in tracked {
             if self.has_member(id) || now - self.last_seen.get(id).copied().unwrap_or(now) < limit {
                 continue;
             }
@@ -404,6 +428,7 @@ impl Inner {
             .cloned()
             .collect();
         self.order = keep;
+        before != (self.custom.len(), self.last_seen.len(), self.order.len())
     }
 
     /// Contenu de settings.json.
@@ -440,6 +465,8 @@ pub struct App {
     /// « Réessayer » ou nouveaux identifiants : la connexion Discord repart tout de suite.
     pub restart: Notify,
     pub restart_requested: AtomicBool,
+    /// Une seule écriture de settings.json à la fois (pages de réglages et enregistrement groupé).
+    save_lock: Mutex<()>,
 }
 
 impl App {
@@ -454,6 +481,7 @@ impl App {
             full_pending: AtomicBool::new(false),
             restart: Notify::new(),
             restart_requested: AtomicBool::new(false),
+            save_lock: Mutex::new(()),
         })
     }
 
@@ -504,7 +532,13 @@ impl App {
     }
 
     pub fn save_store(&self) {
-        let v = self.read(|i| i.store_json());
+        // Le contenu est lu sous le verrou d'écriture : la dernière écriture contient toujours l'état le plus récent.
+        let _w = self.save_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let v = {
+            let mut g = self.lock();
+            g.people_dirty = false;
+            g.store_json()
+        };
         if let Err(e) = write_json_atomic(&self.paths.settings, &v) {
             log::error!("Impossible d'enregistrer settings.json : {e}");
         }
@@ -514,16 +548,11 @@ impl App {
     pub async fn people_saver(self: Arc<Self>) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            let v = {
-                let mut g = self.lock();
-                if !std::mem::take(&mut g.people_dirty) {
-                    continue;
-                }
-                g.store_json()
-            };
-            if let Err(e) = write_json_atomic(&self.paths.settings, &v) {
-                log::error!("Impossible d'enregistrer settings.json : {e}");
+            if !self.lock().people_dirty {
+                continue;
             }
+            let a = self.clone();
+            let _ = tokio::task::spawn_blocking(move || a.save_store()).await;
         }
     }
 
@@ -600,6 +629,23 @@ pub mod tests {
         i.status = "connected";
         i.prune_people();
         assert!(!i.custom.contains_key("10001"));
+    }
+
+    #[test]
+    fn prune_saves_only_real_changes() {
+        let mut i = inner();
+        i.upsert_member(member("10001", "Bob"));
+        i.custom.insert("10001".into(), Custom { name: "B".into(), ..Default::default() });
+        i.prune_people();
+        assert!(std::mem::take(&mut i.people_dirty), "nouvelle entrée lastSeen : à écrire");
+        i.prune_people();
+        assert!(!i.people_dirty, "simple rafraîchissement : pas d'écriture toutes les 20 s");
+        i.last_seen_saved -= LAST_SEEN_SAVE_MS;
+        i.prune_people();
+        assert!(std::mem::take(&mut i.people_dirty), "rafraîchissement écrit de temps en temps");
+        i.remove_member("10001");
+        i.prune_people();
+        assert!(!i.people_dirty, "personne partie, rien d'effacé : rien à écrire");
     }
 
     #[test]

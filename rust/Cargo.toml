@@ -27,12 +27,21 @@ base64 = "0.22"
 open = "5"
 sys-locale = "0.3"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
-png = "0.17"
 sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# Threading : mutex d'instance unique ; WinTrust + Cryptography : signature Authenticode des mises à jour.
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_System_Threading",
+] }
 keyring = { version = "3", features = ["windows-native"] }
 
 # Fenêtre des réglages (WebView2 sous Windows, WKWebView sous macOS) et icône près de l'horloge
@@ -41,6 +50,7 @@ tray-icon = "0.27"
 global-hotkey = "0.7"
 tao = "0.38"
 wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+png = "0.17" # icône de la fenêtre et de la zone de notification (gui.rs)
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }

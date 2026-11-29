@@ -251,8 +251,11 @@ if (-not $state) {
 
     # ---------- One-click update (fake version 9.9.9 served on this PC) ----------
     $snap = Snapshot
-    Check 'Update found' ($snap -and $snap.update -and $snap.update.canInstall) "$($snap.update.version)"
-    if ($snap -and $snap.update -and $snap.update.canInstall) {
+    # VO_UPDATE_FEED only works in debug builds: a release .exe ignores the fake update.
+    if (-not ($snap -and $snap.update -and $snap.update.canInstall)) {
+        Note 'One-click update test skipped (needs a debug build: release builds ignore VO_UPDATE_FEED).'
+    } else {
+        Check 'Update found' $true "$($snap.update.version)"
         $oldPid = ListenerPid
         Api '/api/update-install' '{}' | Out-Null
         $newPid = $null
@@ -268,8 +271,10 @@ if (-not $state) {
         Check 'Update installs itself and restarts' ([bool]$newPid) "pid $oldPid -> $newPid $why"
         if ($newPid) {
             $proc = Get-Process -Id $newPid
-            Start-Sleep -Seconds 6
+            # The old version is kept as a fallback until the new one has run ~20 s without crashing.
             $oldExe = [IO.Path]::ChangeExtension($exe.FullName, 'old.exe')
+            $end = (Get-Date).AddSeconds(40)
+            while ((Test-Path $oldExe) -and (Get-Date) -lt $end) { Start-Sleep -Seconds 1 }
             Check 'Old version cleaned up after the update' (-not (Test-Path $oldExe))
             Check 'Old process closed' (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue))
         }

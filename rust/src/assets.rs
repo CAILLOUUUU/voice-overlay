@@ -17,7 +17,7 @@ const FILES: [(&str, &[u8]); 6] = [
 
 pub fn get(name: &str) -> Option<Cow<'static, [u8]>> {
     if let Some(dir) = std::env::var_os("VO_ASSETS_DIR") {
-        if name.split('/').any(|p| p == ".." || p.is_empty()) {
+        if !safe_name(name) {
             return None;
         }
         return std::fs::read(std::path::Path::new(&dir).join(name)).ok().map(Cow::Owned);
@@ -28,8 +28,28 @@ pub fn get(name: &str) -> Option<Cow<'static, [u8]>> {
     FILES.iter().find(|(n, _)| *n == name).map(|(_, b)| Cow::Borrowed(*b))
 }
 
+/// Nom relatif simple (« dossier/fichier ») : rien qui puisse sortir du dossier VO_ASSETS_DIR
+/// (`..`, chemin absolu, lecteur `C:`, séparateur `\` de Windows).
+fn safe_name(name: &str) -> bool {
+    use std::path::Component;
+    !name.is_empty()
+        && !name.contains(['\\', ':', '\0'])
+        && name.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
+        && std::path::Path::new(name).components().all(|c| matches!(c, Component::Normal(_)))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rejects_unsafe_names() {
+        use super::safe_name;
+        assert!(safe_name("overlay.html"));
+        assert!(safe_name("webfonts/inter-500.woff2"));
+        for bad in ["", "../x", "a/../b", "/etc/passwd", "C:/x", "C:x", "a\\..\\b", "\\\\srv\\share", "a//b", "./a"] {
+            assert!(!safe_name(bad), "{bad}");
+        }
+    }
+
     #[test]
     fn embedded_files_exist() {
         assert!(super::get("overlay.html").is_some());
