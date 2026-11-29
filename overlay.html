@@ -50,6 +50,12 @@
     text-shadow: 0 1px 3px rgba(0, 0, 0, .9); pointer-events: none;
   }
   .respawn[hidden] { display: none; }
+  /* Au moment de la mort : deux flashs rouges sur la case */
+  body .m.died, body.anim .m.died { animation: died .45s ease-out 2; }
+  @keyframes died {
+    0% { box-shadow: 0 0 0 2px #ff3b3b, 0 0 18px rgba(255, 59, 59, .9); background-color: rgba(120, 10, 10, .85); }
+    100% { box-shadow: 0 0 0 0 transparent, 0 0 0 transparent; }
+  }
   .deco { position: absolute; left: -10%; top: -10%; width: 120%; height: 120%; pointer-events: none; }
   body.nodeco .deco { display: none; }
   .m.mute .av, .m.deaf .av { filter: grayscale(.7) brightness(.7); }
@@ -322,6 +328,12 @@
       el.classList.toggle('champ', want === champ);
       // Mort en jeu : grisé + secondes avant la réapparition (mises à jour par tickDeaths).
       const deadUntil = s.showDeaths !== false && want === champ && m.deadUntil > Date.now() ? m.deadUntil : 0;
+      if (deadUntil && !el.classList.contains('dead')) {
+        el.classList.remove('died');
+        void el.offsetWidth; // relance l'animation
+        el.classList.add('died');
+        setTimeout(() => el.classList.remove('died'), 1000);
+      }
       el.dataset.dead = deadUntil || '';
       el.classList.toggle('dead', !!deadUntil);
       paintRespawn(el);
