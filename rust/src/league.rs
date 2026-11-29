@@ -418,10 +418,11 @@ pub async fn run(app: Arc<App>) {
         names: HashMap::new(),
         ids: HashMap::new(),
     };
+    let mut last_unclaimed = String::new();
     loop {
         let Read { status, me, players, picks, lcu } = reader.read(&app).await;
         let note = reader.finder.last_note.clone();
-        app.update(|i| {
+        let unclaimed = app.update(|i| {
             i.league.note = note;
             let status_changed = i.league.status != status;
             i.league.status = status;
@@ -474,7 +475,16 @@ pub async fn run(app: Arc<App>) {
             if (!players.is_empty() && changed) || status_changed || champs_changed {
                 i.broadcast();
             }
+            i.unclaimed_picks()
         });
+        // Journal : un joueur de ton équipe que personne du vocal n'a pu reconnaître (Riot ID différent ?).
+        let unclaimed = unclaimed.join(", ");
+        if unclaimed != last_unclaimed {
+            if !unclaimed.is_empty() {
+                log::info!("Partie : joueur(s) de ton équipe reliés à personne du vocal : {unclaimed}");
+            }
+            last_unclaimed = unclaimed;
+        }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
 }
