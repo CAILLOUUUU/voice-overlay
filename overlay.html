@@ -40,6 +40,16 @@
   }
   .av { display: block; }
   .avw { position: relative; flex: none; width: var(--size); height: var(--size); }
+  /* Mort en jeu : case grisée et compte à rebours de réapparition sur l'avatar */
+  .m.dead { opacity: .72; }
+  .m.dead .av { filter: grayscale(1) brightness(.5); }
+  .m.dead .role { filter: grayscale(1); }
+  .respawn {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: calc(var(--size) * .42); color: #fff; font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9); pointer-events: none;
+  }
+  .respawn[hidden] { display: none; }
   .deco { position: absolute; left: -10%; top: -10%; width: 120%; height: 120%; pointer-events: none; }
   body.nodeco .deco { display: none; }
   .m.mute .av, .m.deaf .av { filter: grayscale(.7) brightness(.7); }
@@ -139,7 +149,7 @@
 
 <template id="tpl">
   <div class="m">
-    <span class="avw"><img class="av" alt=""><img class="deco" alt="" hidden></span>
+    <span class="avw"><img class="av" alt=""><img class="deco" alt="" hidden><span class="respawn" hidden></span></span>
     <span class="role" hidden></span>
     <span class="name"></span>
     <span class="tail">
@@ -241,6 +251,15 @@
     fr: k => `Glisse pour déplacer, tire le coin pour agrandir. ${k} pour valider.`,
     en: k => `Drag to move, pull the corner to resize. ${k} to confirm.`,
   };
+  // Compte à rebours de réapparition, rafraîchi chaque seconde sans attendre l'appli.
+  function paintRespawn(el) {
+    const until = +el.dataset.dead || 0, left = Math.ceil((until - Date.now()) / 1000);
+    const r = el.querySelector('.respawn');
+    if (left > 0) { r.hidden = false; if (r.textContent !== String(left)) r.textContent = left; }
+    else { r.hidden = true; if (until) { el.classList.remove('dead'); el.dataset.dead = ''; } }
+  }
+  setInterval(() => document.querySelectorAll('.m[data-dead]').forEach(e => { if (e.dataset.dead) paintRespawn(e); }), 250);
+
   if (INGAME) {
     document.documentElement.classList.add('ingame');
     addEventListener('mousedown', e => {
@@ -301,6 +320,11 @@
       if (img.getAttribute('src') !== want) img.src = want;
       img.onerror = () => { if (img.getAttribute('src') !== img.dataset.avatar) { img.dataset.broken = img.getAttribute('src'); img.src = img.dataset.avatar; } };
       el.classList.toggle('champ', want === champ);
+      // Mort en jeu : grisé + secondes avant la réapparition (mises à jour par tickDeaths).
+      const deadUntil = s.showDeaths !== false && want === champ && m.deadUntil > Date.now() ? m.deadUntil : 0;
+      el.dataset.dead = deadUntil || '';
+      el.classList.toggle('dead', !!deadUntil);
+      paintRespawn(el);
       const deco = el.querySelector('.deco');
       deco.hidden = !m.deco || want === champ;
       if (m.deco && deco.getAttribute('src') !== m.deco) deco.src = m.deco;

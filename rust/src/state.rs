@@ -51,8 +51,9 @@ pub struct League {
     pub me: Option<RiotLink>,
     /// Dernier diagnostic de détection (pour « Copier le diagnostic »).
     pub note: String,
-    /// Ton équipe, pendant la sélection des champions ou la partie : rôle -> id du champion.
-    pub champs: HashMap<String, i64>,
+    /// Ton équipe, pendant la sélection des champions ou la partie : rôle -> (id du champion,
+    /// heure de réapparition en ms si le joueur est mort, sinon 0).
+    pub champs: HashMap<String, (i64, i64)>,
     /// Port et mot de passe du client League (pour lui demander les icônes des champions).
     pub lcu: Option<(u16, String)>,
     /// Icônes des champions déjà récupérées : id -> image PNG.
@@ -235,7 +236,7 @@ impl Inner {
         self.league.roles.get(id).cloned().unwrap_or_default()
     }
     /// Champion joué au rôle de cette personne dans ton équipe (sélection des champions ou partie).
-    pub fn champ_of(&self, id: &str) -> Option<i64> {
+    pub fn champ_of(&self, id: &str) -> Option<(i64, i64)> {
         let role = self.role_of(id);
         if role.is_empty() {
             return None;
@@ -288,7 +289,8 @@ impl Inner {
                     "avatar": m.avatar, "deco": m.deco, "mute": m.mute, "deaf": m.deaf,
                     "realName": m.name, "hidden": c.hidden, "speaking": self.speaking.contains(&m.id),
                     "role": self.role_of(&m.id), "manualRole": c.role, "autoRole": self.auto_role(&m.id),
-                    "champ": self.champ_of(&m.id),
+                    "champ": self.champ_of(&m.id).map(|c| c.0),
+                    "deadUntil": self.champ_of(&m.id).map(|c| c.1).filter(|t| *t > 0),
                     "riot": self.dpm.links.get(&m.id), "side": self.dpm_side(&m.id),
                 })
             })
