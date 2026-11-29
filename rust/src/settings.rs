@@ -16,6 +16,7 @@ pub fn defaults() -> Map<String, Value> {
         "showRoles": true,
         "roleStyle": "icon",
         "showChamps": true,
+        "showDeaths": true,
         "showTitle": true,
         "titleText": "{salon}",
         "layout": "column",

@@ -143,8 +143,10 @@
   .person.muted .pill.talk { display: none !important; }
   .person .pill.mstate { background: rgba(247, 102, 94, .15); color: var(--bad); }
   .person .pill.mstate:not(:empty) { display: inline-block; }
-  .person .riot { color: var(--accent); overflow: hidden; text-overflow: ellipsis; }
-  .person .riot button { background: none; border: 0; color: var(--dim); padding: 0 2px; font-size: 11.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  .person .riot { color: var(--accent); display: flex; align-items: baseline; gap: 2px; min-width: 0; }
+  .person .riot[hidden] { display: none; }
+  .person .riot .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .person .riot button { flex: none; background: none; border: 0; color: var(--dim); padding: 0 2px; font-size: 11.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .person .riot button:hover { color: var(--bad); background: none; }
   .person .rolesel { width: 124px; padding: 6px 4px 6px 8px; font-weight: 700; font-size: 12.5px; }
   .person .rolesel.set { color: var(--gold); border-color: rgba(255, 212, 125, .35); }
@@ -564,7 +566,7 @@
       titleHelp: '{salon} = nom du vocal, {nb} = nombre de personnes. Exemple : « INHOUSE · {salon} ({nb}) », ou un texte fixe.',
       layout: 'Sens', column: 'Liste verticale', row: 'En ligne (horizontal)', align: 'Alignement', left: 'À gauche', right: 'À droite',
       size: 'Taille des avatars', gap: 'Espacement', shape: 'Forme des avatars', circle: 'Rond', rounded: 'Carré arrondi', square: 'Carré',
-      showNames: 'Afficher les pseudos', showIcons: 'Icônes micro coupé / sourd', showDecorations: 'Décorations d\'avatar Discord', showRoles: 'Rôles League of Legends', roleStyle: 'Style des rôles', roleText: 'Texte (TOP, JGL…)', roleIcon: 'Icônes du jeu', showChamps: 'Champion à la place de l\'avatar (sélection et partie)',
+      showNames: 'Afficher les pseudos', showIcons: 'Icônes micro coupé / sourd', showDecorations: 'Décorations d\'avatar Discord', showRoles: 'Rôles League of Legends', roleStyle: 'Style des rôles', roleText: 'Texte (TOP, JGL…)', roleIcon: 'Icônes du jeu', showChamps: 'Champion à la place de l\'avatar (sélection et partie)', showDeaths: 'Grisé et temps de réapparition quand un joueur est mort',
       hideSelf: 'Me cacher de la liste', speakingOnly: 'Seulement ceux qui parlent', dimSilent: 'Estomper ceux qui ne parlent pas',
       effect: 'Effet quand quelqu\'un parle', ring: 'Contour', glow: 'Halo lumineux', bounce: 'Rebond',
       speakColor: 'Couleur « parle »', accentColor: 'Couleur du rôle', textColor: 'Couleur du texte', bgColor: 'Couleur de fond',
@@ -676,7 +678,7 @@
       titleHelp: '{salon} = voice channel name, {nb} = number of people. Example: "INHOUSE · {salon} ({nb})", or any fixed text.',
       layout: 'Direction', column: 'Vertical list', row: 'In a row (horizontal)', align: 'Alignment', left: 'Left', right: 'Right',
       size: 'Avatar size', gap: 'Spacing', shape: 'Avatar shape', circle: 'Round', rounded: 'Rounded square', square: 'Square',
-      showNames: 'Show names', showIcons: 'Muted / deafened icons', showDecorations: 'Discord avatar decorations', showRoles: 'League of Legends roles', roleStyle: 'Role style', roleText: 'Text (TOP, JGL…)', roleIcon: 'Game icons', showChamps: 'Champion instead of avatar (champ select and game)',
+      showNames: 'Show names', showIcons: 'Muted / deafened icons', showDecorations: 'Discord avatar decorations', showRoles: 'League of Legends roles', roleStyle: 'Role style', roleText: 'Text (TOP, JGL…)', roleIcon: 'Game icons', showChamps: 'Champion instead of avatar (champ select and game)', showDeaths: 'Greyed out with respawn time when a player is dead',
       hideSelf: 'Hide me from the list', speakingOnly: 'Only people speaking', dimSilent: 'Dim people who aren\'t speaking',
       effect: 'Effect when someone speaks', ring: 'Outline', glow: 'Glow', bounce: 'Bounce',
       speakColor: 'Speaking color', accentColor: 'Role color', textColor: 'Text color', bgColor: 'Background color',
@@ -715,6 +717,7 @@
       { k: 'showRoles', t: 'bool', label: S.showRoles },
       { k: 'roleStyle', t: 'select', label: S.roleStyle, opts: { text: S.roleText, icon: S.roleIcon } },
       { k: 'showChamps', t: 'bool', label: S.showChamps },
+      { k: 'showDeaths', t: 'bool', label: S.showDeaths },
       { k: 'hideSelf', t: 'bool', label: S.hideSelf },
       { k: 'speakingOnly', t: 'bool', label: S.speakingOnly },
       { k: 'dimSilent', t: 'bool', label: S.dimSilent },
@@ -1198,18 +1201,17 @@
     const d = s.dpm || {};
     $('leagueInfo').textContent = d.lobby ? S.dpmLobby(d.lobby.inVoice, d.lobby.players, d.lobby.linked)
       : (ls === 'game' ? S.leagueGame : ls === 'on' ? S.leagueOn : S.leagueOff);
-    const conn = d.connected ?? d.extension, srv = d.server || '';
+    const conn = !!d.connected, srv = d.server || '';
     $('dpmDot').classList.toggle('on', !!conn);
     $('dpmDot').classList.toggle('bad', !conn && (srv === 'badToken' || srv === 'offline'));
     $('dpmText').textContent = conn ? (srv === 'noLobby' && !d.lobby ? S.dpmWait : S.dpmOn)
       : srv === 'badToken' ? S.dpmBad : srv === 'offline' ? S.dpmOffline : d.serverSet ? S.dpmPending : S.dpmOff;
     dpmSet = !!d.serverSet;
-    // Pont direct par l'extension (sans jeton) : rien à relier, on ne propose pas de coller un jeton.
-    const direct = !!d.extension && !dpmSet;
     $('dpmEdit').textContent = dpmSet ? S.dpmChange : S.dpmLink;
-    $('dpmEdit').hidden = direct && !dpmOpen;
+    // Envoi direct de l'extension sans jeton : rien à relier.
+    $('dpmEdit').hidden = !!d.direct && !dpmSet && !dpmOpen;
     $('dpmRemove').hidden = !dpmSet;
-    $('dpmInstall').hidden = !!conn || dpmSet;
+    $('dpmInstall').hidden = dpmSet || !!conn;
     if (srv === 'badToken' && !dpmOpen) { dpmOpen = true; $('dpmSetup').hidden = false; }
     $('linksReset').textContent = S.linksReset(d.links || 0);
     $('linksReset').hidden = !d.links;
@@ -1283,11 +1285,12 @@
       const riotTxt = m.riot ? `${m.riot.name}#${m.riot.tag}` + (side ? ` · ${side}` : '') : '';
       if (r.riot.dataset.v !== riotTxt) {
         r.riot.dataset.v = riotTxt;
-        r.riot.textContent = riotTxt;
+        r.riot.textContent = '';
         if (riotTxt) {
+          // Le Riot ID peut être coupé par « … », jamais le bouton « oublier ».
           const x = el('button', { className: 'ghost', textContent: S.unlink });
           x.onclick = () => post('/api/dpm-forget', { id: m.id });
-          r.riot.append(x);
+          r.riot.append(el('span', { className: 'txt', textContent: riotTxt, title: riotTxt }), x);
         }
       }
       r.riot.hidden = !riotTxt;

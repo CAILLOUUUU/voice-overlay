@@ -700,6 +700,7 @@ async fn diagnostics(app: &Arc<App>) -> String {
         format!("Salon vocal : {}  ({} personne(s))", if snap["channel"].is_null() { "aucun" } else { "oui" }, snap["members"].as_array().map_or(0, Vec::len)),
         format!("League : {}  {league_note}", snap["league"]["status"].as_str().unwrap_or("")),
         format!("DPM : {}   extensions autorisées : {}", snap["dpm"], if ext == 0 { "toutes".to_string() } else { ext.to_string() }),
+        format!("Serveur DPM : {}", crate::config::dpm_api(&app.paths)),
         format!("Profils : {}   mise à jour : {}", snap["profiles"].as_object().map_or(0, |o| o.len()), snap["update"]),
         String::new(),
         "--- Fin du journal ---".into(),

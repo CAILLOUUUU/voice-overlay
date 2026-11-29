@@ -1,6 +1,6 @@
 [package]
 name = "voice-overlay"
-version = "1.4.2"
+version = "1.4.3"
 edition = "2021"
 description = "Voice Overlay - Caillou feat Claude : overlay OBS du salon vocal Discord"
 license-file = "../LICENSE"

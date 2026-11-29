@@ -30,6 +30,8 @@ pub struct Pick {
     /// Poste donné par le jeu (vide en partie personnalisée)
     pub role: String,
     pub champ: i64,
+    /// En partie : secondes avant la réapparition si le joueur est mort, sinon 0.
+    pub respawn: f64,
 }
 
 /// « game_character_displayname_MonkeyKing » -> « monkeyking »
@@ -58,7 +60,9 @@ pub fn game_picks(list: &Value, me: &str, ids: &HashMap<String, i64>) -> Vec<Pic
         .filter_map(|p| {
             let champ = *ids.get(&champ_alias(s(p, "rawChampionName")))?;
             let (name, tag) = riot(p);
-            Some(Pick { puuid: String::new(), name, tag, role: to_role(s(p, "position")).into(), champ })
+            let dead = p.get("isDead").and_then(Value::as_bool).unwrap_or(false);
+            let respawn = if dead { p.get("respawnTimer").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 600.0) } else { 0.0 };
+            Some(Pick { puuid: String::new(), name, tag, role: to_role(s(p, "position")).into(), champ, respawn })
         })
         .collect()
 }
@@ -76,6 +80,7 @@ pub fn select_picks(session: &Value) -> Vec<Pick> {
                 tag: s(p, "tagLine").into(),
                 role: to_role(s(p, "assignedPosition")).into(),
                 champ,
+                respawn: 0.0,
             })
         })
         .collect()
@@ -172,6 +177,7 @@ struct Finder {
     sys: sysinfo::System,
     /// Dernier diagnostic écrit dans le journal (pour ne l'écrire qu'une fois par changement).
     last_note: String,
+    recent_notes: Vec<String>,
 }
 
 impl Finder {
@@ -221,9 +227,17 @@ impl Finder {
         self.note(note);
     }
 
+    /// Note dans le journal, sans répéter les messages récents : un client qui démarre fait alterner
+    /// « lockfile trouvé » et « ne répond pas » toutes les 5 s pendant des minutes.
     fn note(&mut self, n: String) {
         if n != self.last_note {
-            log::info!("{n}");
+            if !self.recent_notes.contains(&n) {
+                log::info!("{n}");
+            }
+            self.recent_notes.push(n.clone());
+            if self.recent_notes.len() > 4 {
+                self.recent_notes.remove(0);
+            }
             self.last_note = n;
         }
     }
@@ -400,7 +414,7 @@ pub async fn run(app: Arc<App>) {
         .expect("client HTTP");
     let mut reader = Reader {
         http,
-        finder: Finder { from_process: None, from_args: None, checked_at: None, sys: sysinfo::System::new(), last_note: String::new() },
+        finder: Finder { from_process: None, from_args: None, checked_at: None, sys: sysinfo::System::new(), last_note: String::new(), recent_notes: vec![] },
         names: HashMap::new(),
         ids: HashMap::new(),
     };
@@ -426,10 +440,17 @@ pub async fn run(app: Arc<App>) {
             i.league.lcu = lcu;
             // Champions de ton équipe par rôle : poste donné par le jeu, sinon par le lobby DPM (parties perso).
             let mut champs = HashMap::new();
+            let now = crate::util::now_ms();
             for p in &picks {
                 let role = if p.role.is_empty() { i.dpm_lane_of(&p.name, &p.tag) } else { p.role.clone() };
                 if !role.is_empty() {
-                    champs.insert(role, p.champ);
+                    // Heure de réapparition, arrondie à la seconde pour ne pas tout renvoyer à chaque lecture.
+                    let back = if p.respawn > 0.0 { (now + (p.respawn * 1000.0) as i64) / 1000 * 1000 } else { 0 };
+                    let back = match i.league.champs.get(&role) {
+                        Some(old) if old.1 > 0 && back > 0 && (old.1 - back).abs() <= 2000 => old.1,
+                        _ => back,
+                    };
+                    champs.insert(role, (p.champ, back));
                 }
             }
             let champs_changed = champs != i.league.champs;
@@ -452,14 +473,16 @@ mod tests {
     fn picks_from_game_and_select() {
         let ids: HashMap<String, i64> = [("monkeyking".to_string(), 62), ("ahri".to_string(), 103), ("zed".to_string(), 238)].into();
         let live = json!([
-            { "riotId": "Caillou#EUW", "team": "ORDER", "position": "", "rawChampionName": "game_character_displayname_MonkeyKing" },
-            { "riotId": "Bally#777", "team": "ORDER", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Ahri" },
+            { "riotId": "Caillou#EUW", "team": "ORDER", "position": "", "rawChampionName": "game_character_displayname_MonkeyKing", "isDead": false, "respawnTimer": 0.0 },
+            { "riotId": "Bally#777", "team": "ORDER", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Ahri", "isDead": true, "respawnTimer": 12.5 },
             { "riotId": "Ennemi#EUW", "team": "CHAOS", "position": "MIDDLE", "rawChampionName": "game_character_displayname_Zed" }
         ]);
         let p = game_picks(&live, "Caillou#EUW", &ids);
         assert_eq!(p.len(), 2, "seulement ton équipe");
+        assert_eq!(p[0].respawn, 0.0);
         assert_eq!((p[0].champ, p[0].role.as_str(), p[0].name.as_str()), (62, "", "Caillou"));
         assert_eq!((p[1].champ, p[1].role.as_str(), p[1].tag.as_str()), (103, "mid", "777"));
+        assert_eq!(p[1].respawn, 12.5, "mort : réapparition dans 12,5 s");
         assert!(game_picks(&live, "", &ids).is_empty());
         let sel = json!({ "myTeam": [
             { "puuid": "a", "assignedPosition": "jungle", "championId": 0, "championPickIntent": 64 },
