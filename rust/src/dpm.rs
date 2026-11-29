@@ -354,6 +354,50 @@ mod tests {
     }
 
     #[test]
+    fn league_role_wins_after_swap() {
+        let mut i = inner();
+        i.channel = Some(crate::state::Channel { id: "1".into(), name: "Blue".into(), guild_id: None });
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", false)]));
+        i.upsert_member(member("20001", "Kingbichoco"));
+        i.dpm_join("20001");
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", true)]));
+        let before = i.role_of("20001");
+        assert!(!before.is_empty(), "rôle DPM au départ");
+        // Échange de rôles dans le salon League : il passe support.
+        i.league.riot_roles.insert(super::riot_key("Jungler", "EUW"), "support".into());
+        i.league.riot_champs.insert(super::riot_key("Jungler", "EUW"), (412, 0));
+        i.league.champs.insert(before.clone(), (64, 0)); // champion de l'ancien rôle
+        assert_eq!(i.role_of("20001"), "support", "le client League passe avant DPM");
+        assert_eq!(i.champ_of("20001"), Some((412, 0)), "son propre champion, pas celui de l'ancien rôle");
+        // Un rôle choisi à la main passe toujours avant.
+        i.custom.entry("20001".into()).or_default().role = "mid".into();
+        assert_eq!(i.role_of("20001"), "mid");
+    }
+
+    #[test]
+    fn leftover_pick_goes_to_last_member() {
+        let mut i = inner();
+        i.channel = Some(crate::state::Channel { id: "1".into(), name: "Blue".into(), guild_id: None });
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", false), ("Support", "blue", false)]));
+        i.upsert_member(member("20001", "Kingbichoco"));
+        i.dpm_join("20001");
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", true), ("Support", "blue", false)]));
+        i.upsert_member(member("20002", "Max"));
+        i.dpm_join("20002");
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", true), ("Support", "blue", true)]));
+        assert_eq!(i.dpm.links["20002"].name, "Support");
+        // En partie, le support apparaît sous un autre Riot ID que celui de DPM (pseudo changé).
+        i.league.riot_champs.insert(super::riot_key("Jungler", "EUW"), (64, 0));
+        i.league.riot_champs.insert(super::riot_key("Nouveau Pseudo", "EUW"), (147, 9000));
+        assert_eq!(i.champ_of("20001"), Some((64, 0)));
+        assert_eq!(i.champ_of("20002"), Some((147, 9000)), "seul joueur restant, par élimination");
+        assert_eq!(i.unclaimed_picks(), vec![super::riot_key("Nouveau Pseudo", "EUW")]);
+        // Une deuxième personne sans champion dans le vocal : on ne devine plus.
+        i.upsert_member(member("20003", "Spectateur"));
+        assert_eq!(i.champ_of("20002"), None);
+    }
+
+    #[test]
     fn arrival_ignores_other_team() {
         let mut i = inner();
         i.channel = Some(crate::state::Channel { id: "1".into(), name: "Blue".into(), guild_id: None });

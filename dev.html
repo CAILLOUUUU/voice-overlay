@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Voice Overlay · Panneau de test</title>
+<link rel="icon" href="/icon.png">
+<style>
+  @font-face { font-family: Inter; src: url(/webfonts/inter-500.woff2) format('woff2'); font-weight: 500; }
+  @font-face { font-family: Inter; src: url(/webfonts/inter-700.woff2) format('woff2'); font-weight: 700; }
+  :root { --bg: #0f1115; --panel: #171a21; --line: #262a34; --text: #e8eaf0; --dim: #8a90a0; --accent: #8b7cf6; --ok: #3ccf7e; --bad: #f7665e; --gold: #f6c445; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 500 13.5px/1.45 Inter, system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  header .tag { padding: 2px 8px; border-radius: 99px; background: rgba(139, 124, 246, .18); color: var(--accent); font-size: 12px; font-weight: 700; }
+  header a { margin-left: auto; color: var(--accent); text-decoration: none; }
+  main { display: grid; grid-template-columns: minmax(520px, 1fr) 440px; gap: 18px; padding: 18px 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+  h2 { margin: 0 0 4px; font-size: 14.5px; font-weight: 700; }
+  p.help { margin: 0 0 10px; color: var(--dim); font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 4px 4px; border-top: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+  td.n { font-weight: 700; }
+  td.dim { color: var(--dim); }
+  button, select, input[type=text] { font: inherit; color: var(--text); background: #202430; border: 1px solid #333949; border-radius: 7px; padding: 4px 9px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: rgba(60, 207, 126, .16); border-color: var(--ok); color: var(--ok); }
+  button.off { color: var(--dim); }
+  button.red { border-color: rgba(247, 102, 94, .5); color: var(--bad); }
+  button.gold { border-color: rgba(246, 196, 69, .55); color: var(--gold); }
+  button.big { padding: 7px 14px; font-weight: 700; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #e8913a; }
+  .dot.g { background: var(--ok); }
+  .side-blue { color: #6aa8ff; } .side-red { color: #ff7a7a; }
+  .preview { position: sticky; top: 18px; align-self: start; }
+  .stage { height: 620px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden;
+    background: radial-gradient(ellipse at 70% 35%, #1d2a44 0%, #0d1220 55%, #07090f 100%); }
+  .stage iframe { width: 100%; height: 100%; border: 0; }
+  .timer { font-variant-numeric: tabular-nums; color: var(--bad); font-weight: 700; min-width: 34px; display: inline-block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Overlay</h1><span class="tag">Panneau de test</span>
+  <span style="color:var(--dim)">Rien ici ne touche à Discord, à League ou à tes vrais réglages.</span>
+  <a href="/settings" target="_blank">Ouvrir les réglages ↗</a>
+</header>
+<main>
+<div>
+  <section>
+    <h2>Scénario</h2>
+    <p class="help">Prépare une inhouse complète : ton salon d'équipe, 10 joueurs dans le lobby DPM, les champions. Ensuite, joue chaque étape avec les boutons.</p>
+    <div class="row">
+      <button class="big" id="scene">Préparer une inhouse</button>
+      <button id="reset" class="red">Tout remettre à zéro</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Vocal Discord</h2>
+    <p class="help">« Rejoindre » simule une arrivée dans le vocal : c'est ce que l'appli compare aux pastilles DPM pour relier chacun à son Riot ID.</p>
+    <div class="row">
+      <input type="text" id="chan" value="Blue" size="22">
+      <button id="enter">Être dans ce salon</button>
+      <button id="leaveChan" class="off">Quitter le vocal</button>
+      <label><input type="checkbox" id="autoGreen" checked> La pastille DPM passe au vert 2 s après chaque arrivée</label>
+    </div>
+    <table id="voice"></table>
+    <div class="row" style="margin-top:8px">
+      <button id="spectator">+ Un spectateur (pas dans le lobby)</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Lobby DPM</h2>
+    <p class="help">Envoyé à l'appli comme le fait l'extension. Clique sur une pastille pour la passer au vert ou à l'orange.</p>
+    <div class="row">
+      <button id="sendLobby" class="on">Lobby actif</button>
+      <span>Ton équipe : <select id="youSide"><option value="blue">Bleue</option><option value="red">Rouge</option></select></span>
+      <button id="newMatch">Nouvelle partie (nouveau matchId)</button>
+    </div>
+    <table id="lobby"></table>
+  </section>
+
+  <section>
+    <h2>Partie League</h2>
+    <p class="help">Le rôle ici est celui du client League : change-le pour simuler un échange de rôles en sélection ou en partie.</p>
+    <div class="row" id="status">
+      <button data-s="off">Client fermé</button>
+      <button data-s="on">Sélection des champions</button>
+      <button data-s="game">En partie</button>
+    </div>
+    <table id="game"></table>
+  </section>
+</div>
+
+<div class="preview">
+  <div class="stage"><iframe src="/" title="Overlay"></iframe></div>
+  <p class="help" style="margin-top:8px">Aperçu en direct de l'overlay (profil par défaut). OBS voit la même chose sur le port de ce mode test.</p>
+</div>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const post = body => fetch('/api/dev', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const ROLES = [['top', 'Top'], ['jungle', 'Jungle'], ['mid', 'Mid'], ['adc', 'ADC'], ['support', 'Support']];
+  const CHAMPS = [[86, 'Garen'], [64, 'Lee Sin'], [103, 'Ahri'], [222, 'Jinx'], [412, 'Thresh'], [266, 'Aatrox'], [122, 'Darius'], [121, "Kha'Zix"], [238, 'Zed'],
+    [157, 'Yasuo'], [99, 'Lux'], [51, 'Caitlyn'], [81, 'Ezreal'], [117, 'Lulu'], [89, 'Leona'], [25, 'Morgana'], [11, 'Master Yi'], [24, 'Jax'], [254, 'Vi'], [145, "Kai'Sa"]];
+  const el = (t, p = {}, ...kids) => { const e = Object.assign(document.createElement(t), p); e.append(...kids); return e; };
+  const sel = (opts, val, onchange) => { const s = el('select'); for (const [v, l] of opts) s.append(el('option', { value: v, textContent: l })); s.value = val; s.onchange = () => onchange(s.value); return s; };
+
+  // ---------- État simulé (le panneau est la source de vérité, il renvoie tout à chaque changement) ----------
+  const TEAM = [
+    { discord: 'CAILLOU', name: 'Bally Bagayoko', tag: 'EUW', side: 'blue', lane: 'top', champ: 86 },
+    { discord: 'Kingbichoco', name: 'Jungler Fou', tag: 'EUW', side: 'blue', lane: 'jungle', champ: 64 },
+    { discord: 'Synexio', name: 'Synexio', tag: 'EUW', side: 'blue', lane: 'mid', champ: 103 },
+    { discord: 'Skunk', name: 'Skůnk', tag: 'EUW', side: 'blue', lane: 'adc', champ: 222 },
+    { discord: 'max150', name: 'Max Damage', tag: '150', side: 'blue', lane: 'support', champ: 412 },
+    { name: 'Topkek', tag: 'EUW', side: 'red', lane: 'top', champ: 266 },
+    { name: 'Gank Pas', tag: 'EUW', side: 'red', lane: 'jungle', champ: 121 },
+    { name: 'Midas', tag: 'EUW', side: 'red', lane: 'mid', champ: 238 },
+    { name: 'Botdiff', tag: 'EUW', side: 'red', lane: 'adc', champ: 51 },
+    { name: 'Wardbot', tag: 'EUW', side: 'red', lane: 'support', champ: 89 },
+  ];
+  let players = TEAM.map(p => ({ ...p, inVoice: false, role: p.lane, deadUntil: 0 }));
+  let voice = new Set();          // pseudos Discord dans le vocal
+  const speaking = new Set(), muted = new Set(), deaf = new Set();
+  let extras = [];                // spectateurs
+  let lobbyOn = true, youSide = 'blue', matchN = 1, status = 'off';
+
+  // ---------- Envoi à l'appli ----------
+  const sendLobby = () => lobbyOn && post({ action: 'lobby', lobby: {
+    matchId: 'test-' + matchN, state: 'gathering', you: { side: youSide },
+    players: players.map(p => ({ gameName: p.name, tagLine: p.tag, side: p.side, lane: p.lane, chosenRole: p.lane, inVoice: p.inVoice })) } });
+  const sendLeague = () => post({ action: 'league', status,
+    players: status === 'off' ? [] : players.filter(p => p.side === youSide).map(p => ({ name: p.name, tag: p.tag, role: p.role, champ: p.champ, deadUntil: status === 'game' && p.deadUntil > Date.now() ? p.deadUntil : 0 })) });
+  const member = (name, op) => post({ action: 'member', name, op });
+
+  async function join(name) {
+    if (voice.has(name)) return;
+    voice.add(name);
+    await member(name, 'join');
+    const p = players.find(x => x.discord === name);
+    if (p && $('autoGreen').checked && !p.inVoice) setTimeout(() => { p.inVoice = true; sendLobby(); draw(); }, 2000);
+    draw();
+  }
+  async function leave(name) { voice.delete(name); speaking.delete(name); await member(name, 'leave'); draw(); }
+
+  // ---------- Affichage ----------
+  function draw() {
+    // Vocal : ton équipe + spectateurs
+    const v = $('voice'); v.textContent = '';
+    const names = [...players.filter(p => p.discord).map(p => p.discord), ...extras];
+    for (const n of names) {
+      const inV = voice.has(n);
+      const tog = (set, op, label) => { const b = el('button', { textContent: label, className: set.has(n) ? 'on' : 'off' }); b.onclick = async () => { set.has(n) ? set.delete(n) : set.add(n); await member(n, op); draw(); }; b.disabled = !inV; return b; };
+      const jb = el('button', { textContent: inV ? 'Quitter' : 'Rejoindre', className: inV ? 'red' : 'on' });
+      jb.onclick = () => (inV ? leave(n) : join(n));
+      v.append(el('tr', {}, el('td', { className: 'n', textContent: n }), el('td', { className: 'dim', textContent: extras.includes(n) ? 'spectateur' : (inV ? 'dans le vocal' : 'pas là') }),
+        el('td', {}, jb), el('td', {}, tog(speaking, 'speak', 'Parle')), el('td', {}, tog(muted, 'mute', 'Micro coupé')), el('td', {}, tog(deaf, 'deaf', 'Son coupé'))));
+    }
+    // Lobby DPM
+    const l = $('lobby'); l.textContent = '';
+    for (const p of players) {
+      const dot = el('button', { title: 'Pastille' }, el('span', { className: 'dot' + (p.inVoice ? ' g' : '') }));
+      dot.onclick = () => { p.inVoice = !p.inVoice; sendLobby(); draw(); };
+      l.append(el('tr', {}, el('td', {}, dot), el('td', { className: 'n', textContent: `${p.name}#${p.tag}` }),
+        el('td', { className: 'side-' + p.side, textContent: p.side === 'blue' ? 'Bleu' : 'Rouge' }),
+        el('td', {}, sel(ROLES, p.lane, x => { p.lane = x; sendLobby(); draw(); })),
+        el('td', { className: 'dim', textContent: p.discord ? 'Discord : ' + p.discord : '' })));
+    }
+    $('sendLobby').className = lobbyOn ? 'on' : 'off';
+    $('sendLobby').textContent = lobbyOn ? 'Lobby actif' : 'Lobby coupé';
+    // Partie
+    for (const b of $('status').children) b.className = b.dataset.s === status ? 'on' : 'off';
+    const g = $('game'); g.textContent = '';
+    for (const p of players.filter(x => x.side === youSide)) {
+      const left = Math.ceil((p.deadUntil - Date.now()) / 1000);
+      const kill = el('button', { textContent: left > 0 ? 'Réapparaître' : 'Mourir 10 s', className: left > 0 ? 'gold' : 'red' });
+      kill.disabled = status !== 'game';
+      kill.onclick = () => { p.deadUntil = left > 0 ? 0 : Date.now() + 10000; sendLeague(); draw(); };
+      g.append(el('tr', {}, el('td', { className: 'n', textContent: p.discord || p.name }),
+        el('td', {}, sel(ROLES, p.role, x => { p.role = x; sendLeague(); draw(); })),
+        el('td', {}, sel(CHAMPS, p.champ, x => { p.champ = +x; sendLeague(); })),
+        el('td', {}, kill), el('td', {}, el('span', { className: 'timer', textContent: left > 0 ? left + ' s' : '' }))));
+    }
+  }
+  setInterval(() => { if (players.some(p => p.deadUntil > Date.now() - 1500)) draw(); }, 500);
+
+  // ---------- Boutons ----------
+  $('enter').onclick = () => post({ action: 'channel', name: $('chan').value || 'Blue' });
+  $('leaveChan').onclick = async () => { await post({ action: 'channel', name: '' }); voice.clear(); speaking.clear(); draw(); };
+  $('spectator').onclick = () => { const n = 'Spectateur ' + (extras.length + 1); extras.push(n); join(n); };
+  $('sendLobby').onclick = () => { lobbyOn = !lobbyOn; sendLobby(); draw(); };
+  $('youSide').onchange = () => { youSide = $('youSide').value; sendLobby(); sendLeague(); draw(); };
+  $('newMatch').onclick = () => { matchN++; players.forEach(p => { p.inVoice = false; }); sendLobby(); draw(); };
+  for (const b of $('status').children) b.onclick = () => { status = b.dataset.s; sendLeague(); draw(); };
+  $('reset').onclick = async () => {
+    await post({ action: 'reset' });
+    voice.clear(); speaking.clear(); muted.clear(); deaf.clear(); extras = [];
+    players = TEAM.map(p => ({ ...p, inVoice: false, role: p.lane, deadUntil: 0 })); status = 'off'; matchN++;
+    draw();
+  };
+  $('scene').onclick = async () => {
+    await $('reset').onclick();
+    lobbyOn = true; await sendLobby();
+    await post({ action: 'channel', name: $('chan').value || 'Blue' });
+    await join('CAILLOU');
+    await member('CAILLOU', 'self');
+    draw();
+  };
+  draw();
+</script>
+</body>
+</html>

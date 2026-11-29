@@ -33,6 +33,21 @@ impl Paths {
         Paths::in_dir(dir)
     }
 
+    /// Mode test : dossier « dev » à part, pour ne jamais toucher aux vrais liens et réglages.
+    /// Il part d'une copie de tes réglages (profils, styles) la première fois.
+    pub fn dev() -> Paths {
+        let real = std::env::var_os("VO_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| {
+            let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(config_home).unwrap_or_else(|| PathBuf::from("."));
+            base.join("VoiceOverlayCaillou")
+        });
+        let dir = real.join("dev");
+        let _ = fs::create_dir_all(&dir);
+        if !dir.join("settings.json").exists() {
+            let _ = fs::copy(real.join("settings.json"), dir.join("settings.json"));
+        }
+        Paths::in_dir(dir)
+    }
+
     pub fn in_dir(dir: PathBuf) -> Paths {
         Paths {
             config: dir.join("config.json"),

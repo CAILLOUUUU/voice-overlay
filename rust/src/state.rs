@@ -54,6 +54,10 @@ pub struct League {
     /// Ton équipe, pendant la sélection des champions ou la partie : rôle -> (id du champion,
     /// heure de réapparition en ms si le joueur est mort, sinon 0).
     pub champs: HashMap<String, (i64, i64)>,
+    /// Rôles lus dans le client League (salon, sélection, partie) : Riot ID -> rôle. Reflète les échanges de rôles.
+    pub riot_roles: HashMap<String, String>,
+    /// Champions de ton équipe : Riot ID -> (id du champion, heure de réapparition).
+    pub riot_champs: HashMap<String, (i64, i64)>,
     /// Port et mot de passe du client League (pour lui demander les icônes des champions).
     pub lcu: Option<(u16, String)>,
     /// Icônes des champions déjà récupérées : id -> image PNG.
@@ -128,6 +132,8 @@ pub struct Inner {
     pub placing: bool,
     /// Le raccourci a pu être réservé auprès de Windows (sinon un autre programme l'utilise).
     pub hotkey_ok: bool,
+    /// Lancé avec --dev : panneau de test /dev actif.
+    pub dev: bool,
     // Drapeaux remis à zéro par App::update
     dirty: bool,
     speaking_dirty: bool,
@@ -159,6 +165,7 @@ impl Inner {
             ingame: loaded.ingame,
             placing: false,
             hotkey_ok: true,
+            dev: false,
             dirty: false,
             speaking_dirty: false,
             people_dirty: false,
@@ -228,7 +235,18 @@ impl Inner {
     }
 
     /// Rôle : celui choisi à la main, sinon DPM, sinon celui trouvé dans le client League.
+    /// Riot ID connu pour cette personne (lien DPM ou client League), en clé « nom#tag ».
+    fn riot_of(&self, id: &str) -> Option<String> {
+        self.dpm.links.get(id).map(|l| crate::dpm::riot_key(&l.name, &l.tag))
+    }
+
     pub fn auto_role(&self, id: &str) -> String {
+        // 1. Le client League, pour quelqu'un dont on connaît le Riot ID : c'est l'état réel du salon
+        //    et de la partie, échanges de rôles compris.
+        if let Some(r) = self.riot_of(id).and_then(|k| self.league.riot_roles.get(&k)).filter(|r| !r.is_empty()) {
+            return r.clone();
+        }
+        // 2. Le lobby DPM, puis 3. la ressemblance des pseudos avec le client League.
         let d = self.dpm_role(id);
         if !d.is_empty() {
             return d;
@@ -237,17 +255,49 @@ impl Inner {
     }
     /// Champion joué au rôle de cette personne dans ton équipe (sélection des champions ou partie).
     pub fn champ_of(&self, id: &str) -> Option<(i64, i64)> {
-        let role = self.role_of(id);
-        if role.is_empty() {
-            return None;
+        self.direct_champ(id).or_else(|| self.leftover_champ(id))
+    }
+
+    /// Champion trouvé par le Riot ID de la personne, sinon par son rôle.
+    fn direct_champ(&self, id: &str) -> Option<(i64, i64)> {
+        // Riot ID connu : son propre champion, quel que soit le rôle affiché.
+        if let Some(c) = self.riot_of(id).and_then(|k| self.league.riot_champs.get(&k)) {
+            return Some(*c);
         }
-        // Quelqu'un de l'équipe d'en face (d'après DPM) n'a pas le champion de ton équipe.
-        let side = self.dpm_side(id);
-        let mine = self.dpm.lobby.as_ref().map(|l| l.you_side.as_str()).unwrap_or("");
-        if !side.is_empty() && !mine.is_empty() && side != mine {
+        let role = self.role_of(id);
+        if role.is_empty() || !self.maybe_my_team(id) {
             return None;
         }
         self.league.champs.get(&role).copied()
+    }
+
+    /// Pas d'info contraire : la personne peut être dans ton équipe (d'après le côté DPM).
+    fn maybe_my_team(&self, id: &str) -> bool {
+        let side = self.dpm_side(id);
+        let mine = self.dpm.lobby.as_ref().map(|l| l.you_side.as_str()).unwrap_or("");
+        side.is_empty() || mine.is_empty() || side == mine
+    }
+
+    /// Par élimination : un seul joueur de ton équipe en partie n'est relié à personne du vocal
+    /// (Riot ID différent entre DPM et le jeu, par exemple après un changement de pseudo),
+    /// et une seule personne du vocal n'a pas encore de champion : c'est forcément elle.
+    fn leftover_champ(&self, id: &str) -> Option<(i64, i64)> {
+        let claimed: Vec<String> = self.members.iter().filter_map(|m| self.riot_of(&m.id)).collect();
+        let mut free = self.league.riot_champs.iter().filter(|(k, _)| !claimed.contains(k));
+        let (Some((_, c)), None) = (free.next(), free.next()) else { return None };
+        let mut left = self.members.iter().filter(|m| self.maybe_my_team(&m.id) && self.direct_champ(&m.id).is_none());
+        match (left.next(), left.next()) {
+            (Some(m), None) if m.id == id => Some(*c),
+            _ => None,
+        }
+    }
+
+    /// Joueurs de ton équipe en partie qu'aucune personne du vocal ne réclame (pour le journal).
+    pub fn unclaimed_picks(&self) -> Vec<String> {
+        let claimed: Vec<String> = self.members.iter().filter_map(|m| self.riot_of(&m.id)).collect();
+        let mut v: Vec<String> = self.league.riot_champs.keys().filter(|k| !claimed.contains(k)).cloned().collect();
+        v.sort();
+        v
     }
 
     pub fn role_of(&self, id: &str) -> String {
