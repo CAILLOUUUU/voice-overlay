@@ -103,12 +103,9 @@ impl Inner {
     }
 
     /// Équipe du vocal suivi : ton équipe d'après DPM, sinon le nom du salon, sinon les personnes déjà reliées.
+    /// Équipe du vocal où tu es : nom du salon (« Blue », « Rouge »…), sinon l'équipe des personnes
+    /// déjà reliées, sinon ton équipe d'après DPM.
     fn dpm_voice_side(&self) -> String {
-        if let Some(l) = &self.dpm.lobby {
-            if !l.you_side.is_empty() {
-                return l.you_side.clone();
-            }
-        }
         let name = self.channel.as_ref().map(|c| c.name.to_lowercase()).unwrap_or_default();
         let has_word = |w: &str| name.split(|c: char| !c.is_alphanumeric()).any(|x| x == w);
         if has_word("red") || has_word("rouge") {
@@ -121,7 +118,7 @@ impl Inner {
         if !sides.is_empty() && sides.iter().all(|s| *s == sides[0]) {
             return sides[0].clone();
         }
-        String::new()
+        self.dpm.lobby.as_ref().map(|l| l.you_side.clone()).unwrap_or_default()
     }
 
     /// Lobby reçu de notre extension (directement sur le PC).
@@ -249,11 +246,16 @@ impl Inner {
         let linked_keys = |me: &Inner| -> HashSet<String> { me.dpm.links.values().map(link_key).collect() };
         let is_linked_id = |me: &Inner, id: &str| me.dpm.links.get(id).is_some_and(|l| lobby.players.iter().any(|p| p.key == link_key(l)));
 
+        // Seuls les joueurs de l'équipe de ce vocal peuvent y arriver : une pastille verte de l'équipe d'en face
+        // (quelqu'un qui rejoint son propre vocal au même moment) ne compte pas.
+        let side = self.dpm_voice_side();
+        let same_team = |key: &str| side.is_empty() || player(key).is_some_and(|p| p.side.is_empty() || p.side == side);
+
         // 1. Par ordre d'arrivée : 1re arrivée Discord libre = 1re pastille verte libre, si c'est sans ambiguïté.
         for _ in 0..20 {
             let keys = linked_keys(self);
             let joins: Vec<(String, i64)> = self.dpm.joins.iter().filter(|(id, _)| !is_linked_id(self, id) && self.has_member(id)).cloned().collect();
-            let greens: Vec<(String, i64)> = self.dpm.greens.iter().filter(|(k, _)| !keys.contains(k)).cloned().collect();
+            let greens: Vec<(String, i64)> = self.dpm.greens.iter().filter(|(k, _)| !keys.contains(k) && same_team(k)).cloned().collect();
             let (Some(j), Some(g)) = (joins.first().cloned(), greens.first().cloned()) else { break };
             if (g.1 - j.1).abs() > WINDOW {
                 // Trop éloignés : on écarte le plus ancien des deux, qui n'a pas de partenaire.
@@ -287,7 +289,6 @@ impl Inner {
         }
 
         // 2. Par élimination : chaque équipe a son vocal. On ne compte que les joueurs de l'équipe de ce vocal.
-        let side = self.dpm_voice_side();
         let keys = linked_keys(self);
         let pool: Vec<&DpmPlayer> = lobby.players.iter().filter(|p| p.in_voice && (side.is_empty() || p.side == side)).collect();
         let green_unlinked: Vec<&DpmPlayer> = pool.iter().copied().filter(|p| !keys.contains(&p.key)).collect();
@@ -308,7 +309,7 @@ impl Inner {
             let mut scored: Vec<(DpmPlayer, f64)> = lobby
                 .players
                 .iter()
-                .filter(|p| !ks.contains(&p.key) && !self.dpm.blocked.contains(&block_key(&id, &p.key)))
+                .filter(|p| !ks.contains(&p.key) && same_team(&p.key) && !self.dpm.blocked.contains(&block_key(&id, &p.key)))
                 .map(|p| (p.clone(), similarity(&name, &p.name)))
                 .collect();
             scored.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -343,6 +344,21 @@ mod tests {
         assert_eq!(i.dpm.links["20001"].name, "Xyzzy");
         assert_eq!(i.dpm_role("20001"), "mid");
         assert_eq!(i.dpm_side("20001"), "blue");
+    }
+
+    #[test]
+    fn arrival_ignores_other_team() {
+        let mut i = inner();
+        i.channel = Some(crate::state::Channel { id: "1".into(), name: "Blue".into(), guild_id: None });
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", false), ("SupEnFace", "red", false)]));
+        // Kingbichoco rejoint le vocal bleu pendant que le support rouge rejoint le sien.
+        i.upsert_member(member("20001", "Kingbichoco"));
+        i.dpm_join("20001");
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", false), ("SupEnFace", "red", true)]));
+        assert!(!i.dpm.links.contains_key("20001"), "jamais relié à l'équipe d'en face");
+        // Sa propre pastille passe au vert juste après : c'est lui.
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", true), ("SupEnFace", "red", true)]));
+        assert_eq!(i.dpm.links["20001"].name, "Jungler");
     }
 
     #[test]
