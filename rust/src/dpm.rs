@@ -68,9 +68,15 @@ impl Inner {
         now_ms() - self.dpm.last_extension.max(self.dpm.last_ping) < 150_000
     }
 
-    /// Le pont marche : serveur de l'extension DPM joignable avec un jeton valide.
+    /// Envoi direct : l'extension a déjà envoyé un vrai lobby à l'appli et donne toujours signe de vie.
+    /// (Le ping seul ne suffit pas : il ne prouve pas que les lobbies arrivent.)
+    pub fn dpm_direct(&self) -> bool {
+        self.dpm.last_extension > 0 && self.dpm_extension_connected()
+    }
+
+    /// Le pont marche : envoi direct de l'extension, ou serveur joignable avec un jeton valide.
     pub fn dpm_connected(&self) -> bool {
-        !self.dpm.server_token.is_empty() && matches!(self.dpm.server_status.as_str(), "ok" | "noLobby")
+        self.dpm_direct() || (!self.dpm.server_token.is_empty() && matches!(self.dpm.server_status.as_str(), "ok" | "noLobby"))
     }
 
     /// Signal de l'extension : prévient les pages tout de suite si elle vient d'apparaître.
@@ -95,6 +101,7 @@ impl Inner {
         json!({
             "extension": self.dpm_extension_connected(),
             "connected": self.dpm_connected(),
+            "direct": self.dpm_direct(),
             "server": if self.dpm.server_token.is_empty() { "" } else { self.dpm.server_status.as_str() },
             "serverSet": !self.dpm.server_token.is_empty(),
             "lobby": lobby,

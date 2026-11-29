@@ -1208,8 +1208,10 @@
       : srv === 'badToken' ? S.dpmBad : srv === 'offline' ? S.dpmOffline : d.serverSet ? S.dpmPending : S.dpmOff;
     dpmSet = !!d.serverSet;
     $('dpmEdit').textContent = dpmSet ? S.dpmChange : S.dpmLink;
+    // Envoi direct de l'extension sans jeton : rien à relier.
+    $('dpmEdit').hidden = !!d.direct && !dpmSet && !dpmOpen;
     $('dpmRemove').hidden = !dpmSet;
-    $('dpmInstall').hidden = dpmSet;
+    $('dpmInstall').hidden = dpmSet || !!conn;
     if (srv === 'badToken' && !dpmOpen) { dpmOpen = true; $('dpmSetup').hidden = false; }
     $('linksReset').textContent = S.linksReset(d.links || 0);
     $('linksReset').hidden = !d.links;
