@@ -6,9 +6,10 @@ use std::borrow::Cow;
 
 static WEBFONTS: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../webfonts");
 
-const FILES: [(&str, &[u8]); 5] = [
+const FILES: [(&str, &[u8]); 6] = [
     ("overlay.html", include_bytes!("../../overlay.html")),
     ("settings.html", include_bytes!("../../settings.html")),
+    ("dev.html", include_bytes!("../../dev.html")),
     ("icon.png", include_bytes!("../../icon.png")),
     ("icon.ico", include_bytes!("../../icon.ico")),
     ("LICENCES-TIERS.txt", include_bytes!("../../LICENCES-TIERS.txt")),

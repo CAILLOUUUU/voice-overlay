@@ -4,6 +4,8 @@
 //!   voice-overlay            -> mode normal (Discord desktop doit être ouvert), ouvre les réglages
 //!   voice-overlay --silent   -> sans ouvrir les réglages (lancement avec Windows)
 //!   voice-overlay --demo     -> faux membres (sans Discord)
+//!   voice-overlay --dev      -> panneau de test /dev : vocal, lobby DPM et partie simulés à la main
+//!                               (sans Discord ni League ; dossier de données « dev » à part, port 47475)
 //!   voice-overlay --port=N   -> autre port que 47474 (ou VO_PORT=N)
 
 // Pas de fenêtre console pour le .exe de production.
@@ -31,6 +33,7 @@ use std::time::Duration;
 
 struct Args {
     demo: bool,
+    dev: bool,
     silent: bool,
     open: bool,
     port: Option<u16>,
@@ -47,7 +50,9 @@ fn args() -> Args {
         .or_else(|| std::env::var("VO_PORT").ok())
         .and_then(|p| p.parse().ok())
         .filter(|p: &u16| *p > 0);
-    Args { demo: has("--demo"), silent: has("--silent"), open: has("--open"), port, after_update: has("--after-update") }
+    let dev = has("--dev");
+    let port = port.or(dev.then_some(47475));
+    Args { demo: has("--demo") || dev, dev, silent: has("--silent"), open: has("--open"), port, after_update: has("--after-update") }
 }
 
 fn ui_is_fr(lang: &str) -> bool {
@@ -124,16 +129,19 @@ async fn run_demo(app: Arc<App>) {
 
 fn main() {
     let args = args();
-    let paths = Paths::pick();
+    let paths = if args.dev { Paths::dev() } else { Paths::pick() };
     // Développement (cargo run) : journal dans la console ; .exe de production : dans un fichier.
     util::init_log(if cfg!(debug_assertions) { None } else { Some(paths.log.clone()) });
     let config = Config::load(&paths, args.port);
     let port = config.port;
     let loaded = settings::load(util::read_json(&paths.settings));
-    let inner = Inner::new(loaded, args.demo);
+    let mut inner = Inner::new(loaded, args.demo);
+    inner.dev = args.dev;
     let lang = inner.lang.clone();
     let app = App::new(inner, config, paths);
-    platform::refresh_autostart();
+    if !args.dev {
+        platform::refresh_autostart();
+    }
     let base = format!("http://localhost:{port}");
 
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio");
@@ -190,14 +198,19 @@ fn main() {
     rt.spawn(app.clone().broadcaster());
     rt.spawn(app.clone().people_saver());
     rt.spawn(app.clone().pruner());
-    rt.spawn(updater::check_loop(app.clone()));
-    let dpm_token = config::dpm_token_load(&app.paths);
-    app.update(|i| i.dpm.server_token = dpm_token);
-    rt.spawn(dpm::server_loop(app.clone()));
+    // Mode test : ni mise à jour, ni serveur DPM (tout est simulé depuis /dev).
+    if !args.dev {
+        rt.spawn(updater::check_loop(app.clone()));
+        let dpm_token = config::dpm_token_load(&app.paths);
+        app.update(|i| i.dpm.server_token = dpm_token);
+        rt.spawn(dpm::server_loop(app.clone()));
+    }
     if args.after_update {
         log::info!("Mise à jour terminée : version {VERSION}.");
     }
-    if args.demo {
+    if args.dev {
+        log::info!("Mode test : panneau sur {base}/dev");
+    } else if args.demo {
         rt.spawn(run_demo(app.clone()));
     } else {
         rt.spawn(discord::run(app.clone()));
@@ -206,7 +219,8 @@ fn main() {
         }
     }
     let show = args.open || (!args.silent && !cfg!(debug_assertions));
-    let settings_url = format!("{base}/settings");
+    // Mode test : la fenêtre de l'appli ouvre directement le panneau de test.
+    let settings_url = if args.dev { format!("{base}/dev") } else { format!("{base}/settings") };
 
     // Windows et macOS : fenêtre des réglages + icône près de l'horloge (sur le fil principal).
     #[cfg(any(windows, target_os = "macos"))]

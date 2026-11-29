@@ -132,6 +132,8 @@ pub struct Inner {
     pub placing: bool,
     /// Le raccourci a pu être réservé auprès de Windows (sinon un autre programme l'utilise).
     pub hotkey_ok: bool,
+    /// Lancé avec --dev : panneau de test /dev actif.
+    pub dev: bool,
     // Drapeaux remis à zéro par App::update
     dirty: bool,
     speaking_dirty: bool,
@@ -163,6 +165,7 @@ impl Inner {
             ingame: loaded.ingame,
             placing: false,
             hotkey_ok: true,
+            dev: false,
             dirty: false,
             speaking_dirty: false,
             people_dirty: false,

@@ -204,6 +204,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
         "/events" => return events(app).into_response(),
         "/" => return asset("overlay.html", "text/html; charset=utf-8"),
         "/settings" => return asset("settings.html", "text/html; charset=utf-8"),
+        "/dev" if app.read(|i| i.dev) => return asset("dev.html", "text/html; charset=utf-8"),
         "/icon.png" | "/favicon.ico" => return asset("icon.png", "image/png"),
         "/licences" => return asset("LICENCES-TIERS.txt", "text/plain; charset=utf-8"),
         "/fonts.css" => return ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], fonts_css(&app.paths.fonts)).into_response(),
@@ -253,9 +254,19 @@ async fn champ_icon(app: &Arc<App>, id: i64) -> Response {
     if let Some(d) = cached {
         return png(d);
     }
-    let Some((port, pw)) = lcu else { return empty(404) };
-    let Ok(http) = reqwest::Client::builder().danger_accept_invalid_certs(true).no_proxy().timeout(Duration::from_secs(4)).build() else { return empty(404) };
-    let r = http.get(format!("https://127.0.0.1:{port}/lol-game-data/assets/v1/champion-icons/{id}.png")).basic_auth("riot", Some(pw)).send().await;
+    let dev = app.read(|i| i.dev);
+    let r = match lcu {
+        Some((port, pw)) => {
+            let Ok(http) = reqwest::Client::builder().danger_accept_invalid_certs(true).no_proxy().timeout(Duration::from_secs(4)).build() else { return empty(404) };
+            http.get(format!("https://127.0.0.1:{port}/lol-game-data/assets/v1/champion-icons/{id}.png")).basic_auth("riot", Some(pw)).send().await
+        }
+        // Mode test sans client League : mêmes icônes, depuis CommunityDragon (copie publique des fichiers du jeu).
+        None if dev => {
+            let Ok(http) = reqwest::Client::builder().timeout(Duration::from_secs(6)).build() else { return empty(404) };
+            http.get(format!("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/{id}.png")).send().await
+        }
+        None => return empty(404),
+    };
     let Ok(r) = r.map_err(|_| ()).and_then(|r| if r.status() == 200 { Ok(r) } else { Err(()) }) else { return empty(404) };
     match r.bytes().await {
         Ok(b) if b.len() < 500_000 && b.starts_with(b"\x89PNG") => {
@@ -414,6 +425,14 @@ async fn api(app: &Arc<App>, path: &str, method: Method, req: Request) -> Respon
                 return err(404, m("Profil introuvable.", "Profile not found."));
             }
             app.save_store();
+            ok()
+        }
+        // --- Panneau de test (--dev seulement) : vocal, lobby DPM et partie simulés ---
+        "/api/dev" => {
+            if !app.read(|i| i.dev) {
+                return err(404, m("Panneau de test inactif (lance l'appli avec --dev).", "Test panel off (start the app with --dev)."));
+            }
+            app.update(|i| dev_action(i, &b));
             ok()
         }
         // --- Pont DPM : jeton de widget de l'extension DPM (vide = retirer) ---
@@ -748,4 +767,121 @@ mod tests {
         assert!(css.contains("/webfonts/barlow-condensed-700.woff2"));
         assert!(css.contains("font-family:\"Bangers\";font-weight:100 900"));
     }
+}
+
+/// Une personne simulée : identifiant stable tiré de son pseudo.
+fn dev_id(name: &str) -> String {
+    let h = name.bytes().fold(1_469_598_103_934_665_603u64, |h, b| (h ^ b as u64).wrapping_mul(1_099_511_628_211));
+    (100_000_000_000_000_000u64 + h % 800_000_000_000_000_000).to_string()
+}
+
+/// Commandes du panneau de test. Le panneau garde le lobby et la partie de son côté et renvoie tout à chaque changement.
+fn dev_action(i: &mut crate::state::Inner, b: &Value) {
+    use crate::state::{Channel, Member};
+    let st = |k: &str| b.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    match st("action").as_str() {
+        // Le salon vocal (vide = tu n'es dans aucun vocal)
+        "channel" => {
+            let name = st("name");
+            if name.is_empty() {
+                i.channel = None;
+                for id in i.members.iter().map(|m| m.id.clone()).collect::<Vec<_>>() {
+                    i.remove_member(&id);
+                }
+            } else {
+                i.channel = Some(Channel { id: "dev".into(), name, guild_id: Some("dev".into()) });
+            }
+        }
+        // Une personne : rejoint, quitte, parle, micro, son, devient « toi »
+        "member" => {
+            let name = st("name");
+            if name.is_empty() {
+                return;
+            }
+            let id = dev_id(&name);
+            match st("op").as_str() {
+                "join" => {
+                    let n = id.bytes().map(|x| x as usize).sum::<usize>() % 6;
+                    let is_new = !i.has_member(&id);
+                    i.upsert_member(Member { id: id.clone(), name, avatar: format!("https://cdn.discordapp.com/embed/avatars/{n}.png"), deco: None, mute: false, deaf: false });
+                    if is_new {
+                        i.dpm_join(&id);
+                        i.dpm_correlate();
+                    }
+                }
+                "leave" => {
+                    i.remove_member(&id);
+                    i.speaking.remove(&id);
+                }
+                "speak" => {
+                    if !i.speaking.remove(&id) {
+                        i.speaking.insert(id);
+                    }
+                    i.broadcast_speaking();
+                    return;
+                }
+                op @ ("mute" | "deaf") => {
+                    if let Some(m) = i.members.iter_mut().find(|m| m.id == id) {
+                        if op == "mute" {
+                            m.mute = !m.mute;
+                        } else {
+                            m.deaf = !m.deaf;
+                        }
+                    }
+                }
+                "self" => i.self_id = Some(id),
+                _ => return,
+            }
+        }
+        // Le lobby DPM, comme l'envoie l'extension
+        "lobby" => {
+            if let Some(l) = b.get("lobby") {
+                i.dpm_update(l);
+            }
+        }
+        // La partie : état du client et joueurs de ton équipe (Riot ID, rôle, champion, mort jusqu'à)
+        "league" => {
+            i.league.status = match st("status").as_str() {
+                "game" => "game",
+                "on" => "on",
+                _ => "off",
+            };
+            let mut roles = std::collections::HashMap::new();
+            let mut champs = std::collections::HashMap::new();
+            let mut riot_champs = std::collections::HashMap::new();
+            for p in b.get("players").and_then(Value::as_array).into_iter().flatten() {
+                let key = crate::dpm::riot_key(p["name"].as_str().unwrap_or(""), p["tag"].as_str().unwrap_or(""));
+                let role = p["role"].as_str().unwrap_or("").to_string();
+                let champ = p["champ"].as_i64().unwrap_or(0);
+                let dead = p["deadUntil"].as_i64().unwrap_or(0);
+                if !role.is_empty() {
+                    roles.insert(key.clone(), role.clone());
+                }
+                if champ > 0 {
+                    if !role.is_empty() {
+                        champs.insert(role, (champ, dead));
+                    }
+                    riot_champs.insert(key, (champ, dead));
+                }
+            }
+            i.league.riot_roles = roles;
+            i.league.champs = champs;
+            i.league.riot_champs = riot_champs;
+        }
+        // Repartir de zéro : vocal vide, plus de lobby ni de partie, liens oubliés
+        "reset" => {
+            for id in i.members.iter().map(|m| m.id.clone()).collect::<Vec<_>>() {
+                i.remove_member(&id);
+            }
+            i.speaking.clear();
+            i.dpm = Default::default();
+            i.league.status = "off";
+            i.league.riot_roles.clear();
+            i.league.champs.clear();
+            i.league.riot_champs.clear();
+            i.custom.clear();
+        }
+        _ => return,
+    }
+    i.broadcast();
 }
