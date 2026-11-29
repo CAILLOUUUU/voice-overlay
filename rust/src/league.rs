@@ -177,6 +177,7 @@ struct Finder {
     sys: sysinfo::System,
     /// Dernier diagnostic écrit dans le journal (pour ne l'écrire qu'une fois par changement).
     last_note: String,
+    recent_notes: Vec<String>,
 }
 
 impl Finder {
@@ -226,9 +227,17 @@ impl Finder {
         self.note(note);
     }
 
+    /// Note dans le journal, sans répéter les messages récents : un client qui démarre fait alterner
+    /// « lockfile trouvé » et « ne répond pas » toutes les 5 s pendant des minutes.
     fn note(&mut self, n: String) {
         if n != self.last_note {
-            log::info!("{n}");
+            if !self.recent_notes.contains(&n) {
+                log::info!("{n}");
+            }
+            self.recent_notes.push(n.clone());
+            if self.recent_notes.len() > 4 {
+                self.recent_notes.remove(0);
+            }
             self.last_note = n;
         }
     }
@@ -405,7 +414,7 @@ pub async fn run(app: Arc<App>) {
         .expect("client HTTP");
     let mut reader = Reader {
         http,
-        finder: Finder { from_process: None, from_args: None, checked_at: None, sys: sysinfo::System::new(), last_note: String::new() },
+        finder: Finder { from_process: None, from_args: None, checked_at: None, sys: sysinfo::System::new(), last_note: String::new(), recent_notes: vec![] },
         names: HashMap::new(),
         ids: HashMap::new(),
     };
