@@ -143,8 +143,10 @@
   .person.muted .pill.talk { display: none !important; }
   .person .pill.mstate { background: rgba(247, 102, 94, .15); color: var(--bad); }
   .person .pill.mstate:not(:empty) { display: inline-block; }
-  .person .riot { color: var(--accent); overflow: hidden; text-overflow: ellipsis; }
-  .person .riot button { background: none; border: 0; color: var(--dim); padding: 0 2px; font-size: 11.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  .person .riot { color: var(--accent); display: flex; align-items: baseline; gap: 2px; min-width: 0; }
+  .person .riot[hidden] { display: none; }
+  .person .riot .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .person .riot button { flex: none; background: none; border: 0; color: var(--dim); padding: 0 2px; font-size: 11.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .person .riot button:hover { color: var(--bad); background: none; }
   .person .rolesel { width: 124px; padding: 6px 4px 6px 8px; font-weight: 700; font-size: 12.5px; }
   .person .rolesel.set { color: var(--gold); border-color: rgba(255, 212, 125, .35); }
@@ -1280,11 +1282,12 @@
       const riotTxt = m.riot ? `${m.riot.name}#${m.riot.tag}` + (side ? ` · ${side}` : '') : '';
       if (r.riot.dataset.v !== riotTxt) {
         r.riot.dataset.v = riotTxt;
-        r.riot.textContent = riotTxt;
+        r.riot.textContent = '';
         if (riotTxt) {
+          // Le Riot ID peut être coupé par « … », jamais le bouton « oublier ».
           const x = el('button', { className: 'ghost', textContent: S.unlink });
           x.onclick = () => post('/api/dpm-forget', { id: m.id });
-          r.riot.append(x);
+          r.riot.append(el('span', { className: 'txt', textContent: riotTxt, title: riotTxt }), x);
         }
       }
       r.riot.hidden = !riotTxt;
