@@ -7,6 +7,10 @@
 #   - secret du dépôt    SIGNPATH_API_TOKEN
 #   - dans SignPath : un projet « voice-overlay » avec une règle de signature « release-signing »
 # Sans ces réglages, le .exe est publié sans signature, comme avant.
+# Attention : une fois des versions signées publiées, l'appli refuse une mise à jour non signée
+# (ou signée par un autre éditeur).
+#
+# Actions tierces épinglées sur un commit précis (le commentaire donne la version).
 name: rust
 on:
   push:
@@ -14,24 +18,37 @@ on:
     tags: ['v*']
   pull_request:
 
-# Écriture nécessaire pour joindre le .exe à la release (tag v*).
+# Lecture seule par défaut ; seul le job « release » (tags v*) peut écrire.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read # SignPath récupère l'artefact non signé
     defaults:
       run:
         working-directory: rust
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
+      - name: Version du tag = version de Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Le tag $GITHUB_REF_NAME ne correspond pas à la version de Cargo.toml (v$v)."
+            exit 1
+          fi
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
         env:
@@ -39,11 +56,9 @@ jobs:
       - run: cargo build --release
       - name: Nom du .exe
         shell: bash
-        run: |
-          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          mkdir -p ../dist && cp target/release/voice-overlay.exe ../dist/Voice-Overlay.exe
+        run: mkdir -p ../dist && cp target/release/voice-overlay.exe ../dist/Voice-Overlay.exe
       - id: unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: voice-overlay-windows
           path: dist/*.exe
@@ -51,7 +66,7 @@ jobs:
       # ---------- Signature (seulement si SignPath est configuré) ----------
       - id: sign
         if: vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: signpath/github-action-submit-signing-request@v1
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -72,12 +87,48 @@ jobs:
           }
           Copy-Item *.exe ../dist/ -Force
       - if: steps.sign.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: voice-overlay-windows-signed
           path: dist/*.exe
 
+      # .exe final (signé si possible) transmis au job « release ».
       - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: voice-overlay-release
+          path: dist/*.exe
+          if-no-files-found: error
+
+  # Le code propre à macOS (et plus généralement hors Windows) doit au moins compiler.
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      - run: cargo check --all-targets
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    # Seulement Windows : une vérification macOS bloquée chez GitHub (manque de machines) ne doit pas empêcher la release.
+    needs: [windows]
+    runs-on: ubuntu-latest
+    # Écriture nécessaire pour joindre le .exe à la release.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: voice-overlay-release
+          path: dist
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: dist/*.exe

@@ -1,6 +1,6 @@
 //! Dossier des données, identifiants Discord et stockage protégé des secrets.
 
-use crate::util::{read_json, write_json_atomic};
+use crate::util::{read_json, read_json_quiet, write_json_atomic};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -95,13 +95,17 @@ fn copy_all(src: &Path, dst: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Extension Chrome officielle « DPM Inhouse Widgets » (Chrome Web Store) : toujours autorisée.
+pub const OFFICIAL_EXTENSION_ID: &str = "khnimgnoiabllfkfmdmmpfnngdbcbjie";
 
+#[derive(Clone)]
 pub struct Config {
     pub port: u16,
     pub redirect_uri: String,
     pub client_id: String,
     pub client_secret: String,
-    /// Si la liste n'est pas vide, seules ces extensions Chrome peuvent envoyer un lobby DPM.
+    /// Extensions Chrome autorisées en plus de l'officielle (ex. extension décompressée en développement).
+    /// L'extension officielle n'est jamais écrite dans config.json.
     pub extension_ids: Vec<String>,
 }
 
@@ -142,17 +146,25 @@ impl Config {
         !self.client_id.is_empty() && !self.client_secret.is_empty()
     }
 
+    /// Appels au coffre et écriture sur le disque : à lancer hors des tâches async (spawn_blocking).
     pub fn save(&self, paths: &Paths) {
         let in_vault = secret_set("client-secret", &self.client_secret);
-        let mut v = json!({
-            "port": self.port,
-            "redirectUri": self.redirect_uri,
-            "clientId": self.client_id,
-            "clientSecret": if in_vault { "" } else { self.client_secret.as_str() },
-        });
-        if !self.extension_ids.is_empty() {
-            v["extensionIds"] = json!(self.extension_ids);
+        // On repart du fichier existant : les clés qu'on ne gère pas ici (dpmApi…) sont gardées.
+        let mut o = match read_json(&paths.config) {
+            Some(Value::Object(o)) => o,
+            _ => serde_json::Map::new(),
+        };
+        o.insert("port".into(), json!(self.port));
+        o.insert("redirectUri".into(), json!(self.redirect_uri));
+        o.insert("clientId".into(), json!(self.client_id));
+        o.insert("clientSecret".into(), json!(if in_vault { "" } else { self.client_secret.as_str() }));
+        let ids: Vec<&String> = self.extension_ids.iter().filter(|x| *x != OFFICIAL_EXTENSION_ID).collect();
+        if ids.is_empty() {
+            o.remove("extensionIds");
+        } else {
+            o.insert("extensionIds".into(), json!(ids));
         }
+        let v = Value::Object(o);
         if let Err(e) = write_json_atomic(&paths.config, &v) {
             log::error!("Impossible d'enregistrer config.json : {e}");
         }
@@ -162,6 +174,7 @@ impl Config {
 // ---------- Coffre à secrets (Gestionnaire d'identifiants Windows / Trousseau macOS) ----------
 // Repli sur des fichiers si le coffre n'est pas disponible (ou VO_NO_KEYRING=1).
 
+#[cfg(any(windows, target_os = "macos"))]
 const SERVICE: &str = "VoiceOverlayCaillou";
 
 fn vault_enabled() -> bool {
@@ -179,10 +192,13 @@ pub fn secret_get(name: &str) -> Option<String> {
     }
     #[cfg(any(windows, target_os = "macos"))]
     {
-        return entry(name)?.get_password().ok().filter(|s| !s.is_empty());
+        entry(name)?.get_password().ok().filter(|s| !s.is_empty())
     }
-    #[allow(unreachable_code)]
-    None
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = name;
+        None
+    }
 }
 
 /// `true` si le secret est bien dans le coffre.
@@ -197,9 +213,9 @@ pub fn secret_set(name: &str, value: &str) -> bool {
             let _ = e.delete_credential();
             return true;
         }
-        return e.set_password(value).is_ok();
+        e.set_password(value).is_ok()
     }
-    #[allow(unreachable_code)]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (name, value);
         false
@@ -226,7 +242,7 @@ pub fn dpm_token_save(paths: &Paths, token: &str) {
 /// Adresse du serveur de l'extension DPM.
 /// Réglable par `dpmApi` dans config.json ou la variable VO_DPM_API.
 pub fn dpm_api(paths: &Paths) -> String {
-    let from_cfg = read_json(&paths.config).and_then(|v| v.get("dpmApi").and_then(Value::as_str).map(String::from));
+    let from_cfg = read_json_quiet(&paths.config).and_then(|v| v.get("dpmApi").and_then(Value::as_str).map(String::from));
     std::env::var("VO_DPM_API")
         .ok()
         .or(from_cfg)
@@ -264,6 +280,30 @@ pub fn token_clear(paths: &Paths) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn save_keeps_unknown_keys() {
+        // Sous Linux le coffre est toujours désactivé : le secret reste dans le fichier.
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::in_dir(dir.path().to_path_buf());
+        std::fs::write(&paths.config, r#"{"dpmApi":"https://exemple.test","futur":{"a":1},"clientId":"old","extensionIds":["x"]}"#).unwrap();
+        let c = Config {
+            port: 1234,
+            redirect_uri: "http://localhost".into(),
+            client_id: "123456789012345678".into(),
+            client_secret: if vault_enabled() { String::new() } else { "secret-secret".into() },
+            extension_ids: vec![OFFICIAL_EXTENSION_ID.into()],
+        };
+        c.save(&paths);
+        let v = read_json(&paths.config).unwrap();
+        assert_eq!(v["dpmApi"], "https://exemple.test");
+        assert_eq!(v["futur"]["a"], 1);
+        assert_eq!(v["clientId"], "123456789012345678");
+        assert_eq!(v["port"], 1234);
+        assert!(v.get("extensionIds").is_none(), "l'extension officielle n'est pas écrite");
+    }
+
     #[test]
     fn copies_old_data_including_fonts() {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

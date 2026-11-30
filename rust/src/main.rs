@@ -28,6 +28,7 @@ mod util;
 
 use config::{Config, Paths};
 use state::{App, Inner, APP_NAME, VERSION};
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,6 +62,34 @@ fn ui_is_fr(lang: &str) -> bool {
         "en" => false,
         _ => sys_locale::get_locale().unwrap_or_default().to_lowercase().starts_with("fr"),
     }
+}
+
+/// Tâche de fond qui doit durer toute la vie de l'appli. Si elle plante, on le note bien visiblement
+/// dans le journal (le message et la pile d'appels y sont déjà, via le crochet de plantage) et on la
+/// relance après une pause qui s'allonge (5 s, 10 s… 1 min). Si elle s'arrête d'elle-même, c'est voulu.
+fn supervise<F, Fut>(rt: &tokio::runtime::Runtime, name: &'static str, make: F)
+where
+    F: Fn() -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    rt.spawn(async move {
+        let mut pause = 5;
+        loop {
+            match tokio::spawn(make()).await {
+                Ok(()) => {
+                    log::info!("Tâche « {name} » terminée.");
+                    return;
+                }
+                Err(e) if e.is_panic() => log::error!("!!! Tâche « {name} » plantée : relance dans {pause} s."),
+                Err(e) => {
+                    log::error!("!!! Tâche « {name} » annulée ({e}).");
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(pause)).await;
+            pause = (pause * 2).min(60);
+        }
+    });
 }
 
 // ---------- Mode démo ----------
@@ -145,8 +174,36 @@ fn main() {
     let base = format!("http://localhost:{port}");
 
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio");
-    // Une seule instance : si le port est déjà pris, l'overlay tourne déjà, on ouvre ses réglages.
-    updater::cleanup();
+    // Mise à jour à l'essai déjà ratée : l'ancienne version a été remise et relancée.
+    if !updater::startup() {
+        return;
+    }
+    // Une seule instance : on demande à l'appli déjà lancée d'ouvrir sa fenêtre ; sinon, navigateur.
+    let show_existing = || {
+        if args.silent {
+            return;
+        }
+        let shown = rt.block_on(async {
+            reqwest::Client::new()
+                .post(format!("http://127.0.0.1:{port}/api/show-settings"))
+                .header("Host", format!("localhost:{port}"))
+                .timeout(Duration::from_secs(3))
+                .send()
+                .await
+                .is_ok_and(|r| r.status().is_success())
+        });
+        if !shown {
+            platform::open_url(&format!("{base}/settings"));
+        }
+    };
+    // Windows : un mutex nommé (un par port) dit si l'overlay tourne déjà.
+    // Juste après une mise à jour, l'ancienne version le tient encore un instant : on ne le regarde pas.
+    let other = if args.after_update { None } else { platform::other_instance_running(port) };
+    if other == Some(true) {
+        log::info!("L'overlay tourne déjà : ouverture de ses réglages.");
+        show_existing();
+        return;
+    }
     let listener = match rt.block_on(async {
         // Après une mise à jour, l'ancienne version se ferme : on attend qu'elle libère le port.
         let tries = if args.after_update { 40 } else { 1 };
@@ -161,27 +218,34 @@ fn main() {
         Err(last.unwrap())
     }) {
         Ok(l) => l,
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            log::error!("Le port {port} est déjà utilisé : l'overlay tourne déjà.");
-            if !args.silent {
-                // On demande à l'appli déjà lancée d'ouvrir sa fenêtre ; sinon, navigateur.
-                let shown = rt.block_on(async {
-                    reqwest::Client::new()
-                        .post(format!("http://127.0.0.1:{port}/api/show-settings"))
-                        .header("Host", format!("localhost:{port}"))
-                        .timeout(Duration::from_secs(3))
-                        .send()
-                        .await
-                        .is_ok_and(|r| r.status().is_success())
-                });
-                if !shown {
-                    platform::open_url(&format!("{base}/settings"));
-                }
-            }
-            return;
-        }
         Err(e) => {
-            log::error!("{e}");
+            // Nouvelle version à l'essai qui ne peut pas ouvrir son port : on remet l'ancienne.
+            if updater::rollback(&format!("port {port} impossible à ouvrir ({e})")) {
+                return;
+            }
+            let in_use = e.kind() == std::io::ErrorKind::AddrInUse;
+            if in_use && other.is_none() {
+                // Sans mutex pour trancher (autres systèmes, ou juste après une mise à jour) :
+                // le port pris veut sûrement dire que l'overlay tourne déjà.
+                log::error!("Le port {port} est déjà utilisé : l'overlay tourne déjà.");
+                show_existing();
+                return;
+            }
+            // Port pris par un autre programme, ou autre erreur : on le dit, même au lancement avec
+            // Windows (une seule fois, l'appli s'arrête ensuite).
+            let (fr, en) = if in_use {
+                (
+                    format!("Le port {port} est déjà utilisé par un autre programme : Voice Overlay ne peut pas démarrer.\n\nFerme ce programme, ou choisis un autre port (--port=N)."),
+                    format!("Port {port} is already used by another program: Voice Overlay can't start.\n\nClose that program, or pick another port (--port=N)."),
+                )
+            } else {
+                (
+                    format!("Voice Overlay ne peut pas démarrer : port {port} impossible à ouvrir ({e})."),
+                    format!("Voice Overlay can't start: could not open port {port} ({e})."),
+                )
+            };
+            log::error!("{fr}");
+            platform::error_box(ui_is_fr(&lang), &fr, &en);
             std::process::exit(1);
         }
     };
@@ -191,19 +255,27 @@ fn main() {
 
     let a = app.clone();
     rt.spawn(async move {
+        // Le serveur ne peut pas être relancé (le port est pris par lui) : son arrêt est grave.
         if let Err(e) = axum::serve(listener, server::router(a)).await {
-            log::error!("Serveur : {e}");
+            log::error!("!!! Serveur arrêté : {e}");
         }
     });
-    rt.spawn(app.clone().broadcaster());
-    rt.spawn(app.clone().people_saver());
-    rt.spawn(app.clone().pruner());
+    // Tâches de fond : relancées si elles plantent.
+    macro_rules! keep {
+        ($name:literal, $f:expr) => {{
+            let a = app.clone();
+            supervise(&rt, $name, move || $f(a.clone()));
+        }};
+    }
+    keep!("envoi de l'état", App::broadcaster);
+    keep!("enregistrement", App::people_saver);
+    keep!("nettoyage", App::pruner);
     // Mode test : ni mise à jour, ni serveur DPM (tout est simulé depuis /dev).
     if !args.dev {
-        rt.spawn(updater::check_loop(app.clone()));
+        keep!("mises à jour", updater::check_loop);
         let dpm_token = config::dpm_token_load(&app.paths);
         app.update(|i| i.dpm.server_token = dpm_token);
-        rt.spawn(dpm::server_loop(app.clone()));
+        keep!("serveur DPM", dpm::server_loop);
     }
     if args.after_update {
         log::info!("Mise à jour terminée : version {VERSION}.");
@@ -211,11 +283,11 @@ fn main() {
     if args.dev {
         log::info!("Mode test : panneau sur {base}/dev");
     } else if args.demo {
-        rt.spawn(run_demo(app.clone()));
+        keep!("démo", run_demo);
     } else {
-        rt.spawn(discord::run(app.clone()));
+        keep!("Discord", discord::run);
         if cfg!(windows) || std::env::var_os("VO_LEAGUE").is_some() {
-            rt.spawn(league::run(app.clone()));
+            keep!("League", league::run);
         }
     }
     let show = args.open || (!args.silent && !cfg!(debug_assertions));
@@ -227,10 +299,13 @@ fn main() {
     {
         let with_tray = cfg!(windows) || std::env::var_os("VO_TRAY").is_some();
         let _rt = rt; // le moteur asynchrone reste en vie pendant toute l'interface
+        // Mise à jour à l'essai : confirmée une fois l'interface lancée et quelques secondes sans plantage.
+        updater::confirm_when_healthy(gui::started);
         gui::run(app, settings_url, port, ui_is_fr(&lang), show, with_tray);
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
+        updater::confirm_when_healthy(|| true);
         if show {
             platform::open_url(&settings_url);
         }

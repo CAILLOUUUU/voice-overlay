@@ -7,8 +7,6 @@ polices/
 
 # Fabrication
 dist/
-build/.cache/
-build/node_modules/
 *.exe
 
 # Rust

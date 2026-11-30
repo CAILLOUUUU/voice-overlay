@@ -15,6 +15,19 @@ use std::collections::HashSet;
 pub const LOBBY_MAX_AGE: i64 = 3 * 3600 * 1000;
 const WINDOW: i64 = 20_000;
 const CLOSE: i64 = 1_500;
+/// Nombre maximal de pastilles vertes / d'arrivées gardées pour un lobby (le reste est trop ancien).
+const MAX_EVENTS: usize = 40;
+
+/// Ajoute un événement en remplaçant l'ancien du même joueur, et garde la liste bornée :
+/// les envois répétés d'un même lobby ne font pas grossir la mémoire.
+fn push_event(list: &mut Vec<(String, i64)>, key: &str, at: i64) {
+    list.retain(|(k, _)| k != key);
+    list.push((key.to_string(), at));
+    if list.len() > MAX_EVENTS {
+        let extra = list.len() - MAX_EVENTS;
+        list.drain(..extra);
+    }
+}
 
 pub fn block_key(id: &str, key: &str) -> String {
     format!("{id}|{key}")
@@ -160,14 +173,14 @@ impl Inner {
         }, 64);
         let is_new = self.dpm.lobby.as_ref().is_none_or(|l| l.match_id != match_id);
         if is_new {
+            // Les liens oubliés à la main (`blocked`) restent refusés d'un lobby à l'autre.
             self.dpm.greens.clear();
             self.dpm.joins.clear();
-            self.dpm.blocked.clear();
         } else if let Some(old) = &self.dpm.lobby {
             // Pastille qui passe au vert (seulement les changements vus en direct, pas l'état de départ)
             for p in &players {
                 if p.in_voice && old.players.iter().any(|o| o.key == p.key && !o.in_voice) {
-                    self.dpm.greens.push((p.key.clone(), seen.min(now)));
+                    push_event(&mut self.dpm.greens, &p.key, seen.min(now));
                 }
             }
         }
@@ -188,15 +201,23 @@ impl Inner {
         if self.dpm.lobby.as_ref().is_none_or(|l| now_ms() - l.at > 15 * 60 * 1000) {
             return;
         }
-        self.dpm.joins.push((id.to_string(), now_ms()));
+        push_event(&mut self.dpm.joins, id, now_ms());
     }
 
-    fn dpm_link(&mut self, id: &str, p: &DpmPlayer, how: &str) -> bool {
+    /// `replace` : seule une vraie arrivée (personne qui rejoint le vocal au moment où la pastille passe au vert)
+    /// peut remplacer un lien déjà enregistré. Pseudo et élimination ne remplacent jamais rien.
+    fn dpm_link(&mut self, id: &str, p: &DpmPlayer, how: &str, replace: bool) -> bool {
         if self.dpm.blocked.contains(&block_key(id, &p.key)) {
             return false;
         }
-        // Un joueur League ne va qu'avec une seule personne Discord.
-        self.dpm.links.retain(|other, l| other == id || link_key(l) != p.key);
+        let taken = |me: &Inner| me.dpm.links.contains_key(id) || me.dpm.links.iter().any(|(other, l)| other != id && link_key(l) == p.key);
+        if taken(self) {
+            if !replace {
+                return false;
+            }
+            // Un joueur League ne va qu'avec une seule personne Discord.
+            self.dpm.links.retain(|other, l| other == id || link_key(l) != p.key);
+        }
         self.dpm.links.insert(id.to_string(), RiotLink { name: p.name.clone(), tag: p.tag.clone() });
         let who = self.member(id).map(|m| m.name.clone()).unwrap_or_else(|| id.to_string());
         log::info!("Lien DPM ({how}) : {who} ↔ {}#{}", p.name, p.tag);
@@ -204,7 +225,8 @@ impl Inner {
         true
     }
 
-    /// Oublie un lien (ou tous) ; il n'est pas recréé avant le prochain lobby.
+    /// Oublie un lien (ou tous) ; il n'est plus recréé automatiquement tant que l'appli tourne
+    /// (même au lobby suivant). Il peut toujours être refait à la main.
     pub fn dpm_forget(&mut self, id: Option<&str>) {
         let ids: Vec<String> = match id {
             Some(id) => vec![id.to_string()],
@@ -251,17 +273,22 @@ impl Inner {
         let Some(lobby) = self.dpm.lobby.clone() else { return };
         let player = |key: &str| lobby.players.iter().find(|p| p.key == key).cloned();
         let linked_keys = |me: &Inner| -> HashSet<String> { me.dpm.links.values().map(link_key).collect() };
-        let is_linked_id = |me: &Inner, id: &str| me.dpm.links.get(id).is_some_and(|l| lobby.players.iter().any(|p| p.key == link_key(l)));
+        // Une personne déjà reliée (même à un compte absent de ce lobby) n'est jamais reliée à nouveau par pseudo ou élimination.
+        let is_linked_id = |me: &Inner, id: &str| me.dpm.links.contains_key(id);
 
         // Seuls les joueurs de l'équipe de ce vocal peuvent y arriver : une pastille verte de l'équipe d'en face
         // (quelqu'un qui rejoint son propre vocal au même moment) ne compte pas.
         let side = self.dpm_voice_side();
         let same_team = |key: &str| side.is_empty() || player(key).is_some_and(|p| p.side.is_empty() || p.side == side);
+        // Lien « confirmé » pour ce vocal : vers un joueur de ce lobby, dans l'équipe de ce vocal.
+        // Les autres (compte absent, équipe d'en face) peuvent être corrigés par une vraie arrivée.
+        let settled_key = |me: &Inner, id: &str| me.dpm.links.get(id).map(link_key).filter(|k| player(k).is_some() && same_team(k));
 
         // 1. Par ordre d'arrivée : 1re arrivée Discord libre = 1re pastille verte libre, si c'est sans ambiguïté.
         for _ in 0..20 {
-            let keys = linked_keys(self);
-            let joins: Vec<(String, i64)> = self.dpm.joins.iter().filter(|(id, _)| !is_linked_id(self, id) && self.has_member(id)).cloned().collect();
+            // Pastilles déjà prises par quelqu'un de ce vocal au lien confirmé : hors jeu.
+            let keys: HashSet<String> = self.members.iter().filter_map(|m| settled_key(self, &m.id)).collect();
+            let joins: Vec<(String, i64)> = self.dpm.joins.iter().filter(|(id, _)| settled_key(self, id).is_none() && self.has_member(id)).cloned().collect();
             let greens: Vec<(String, i64)> = self.dpm.greens.iter().filter(|(k, _)| !keys.contains(k) && same_team(k)).cloned().collect();
             let (Some(j), Some(g)) = (joins.first().cloned(), greens.first().cloned()) else { break };
             if (g.1 - j.1).abs() > WINDOW {
@@ -272,7 +299,7 @@ impl Inner {
             let near_j: Vec<&(String, i64)> = joins.iter().filter(|x| (x.1 - j.1).abs() <= CLOSE).collect();
             let near_g: Vec<&(String, i64)> = greens.iter().filter(|x| (x.1 - g.1).abs() <= CLOSE).collect();
             if near_j.len() == 1 && near_g.len() == 1 {
-                let ok = player(&g.0).is_some_and(|p| self.dpm_link(&j.0, &p, "arrivée"));
+                let ok = player(&g.0).is_some_and(|p| self.dpm_link(&j.0, &p, "arrivée", true));
                 // Lien oublié à la main : cette arrivée ne compte plus.
                 if !ok {
                     self.dpm.joins.retain(|x| *x != j);
@@ -285,7 +312,7 @@ impl Inner {
                 let mname = self.member(&x.0).map(|m| m.name.clone()).unwrap_or_default();
                 let mut scored: Vec<(DpmPlayer, f64)> = near_g.iter().filter_map(|y| player(&y.0)).map(|p| { let s = similarity(&mname, &p.name); (p, s) }).collect();
                 scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-                if !scored.is_empty() && scored[0].1 >= 0.6 && (scored.len() == 1 || scored[0].1 - scored[1].1 >= 0.2) && self.dpm_link(&x.0, &scored[0].0.clone(), "arrivée + pseudo") {
+                if !scored.is_empty() && scored[0].1 >= 0.6 && (scored.len() == 1 || scored[0].1 - scored[1].1 >= 0.2) && self.dpm_link(&x.0, &scored[0].0.clone(), "arrivée + pseudo", true) {
                     solved = true;
                     break;
                 }
@@ -300,9 +327,13 @@ impl Inner {
         let pool: Vec<&DpmPlayer> = lobby.players.iter().filter(|p| p.in_voice && (side.is_empty() || p.side == side)).collect();
         let green_unlinked: Vec<&DpmPlayer> = pool.iter().copied().filter(|p| !keys.contains(&p.key)).collect();
         let voice_unlinked: Vec<String> = self.members.iter().map(|m| m.id.clone()).filter(|id| !is_linked_id(self, id)).collect();
-        if green_unlinked.len() == 1 && voice_unlinked.len() == 1 && pool.len() == self.members.len() {
+        // Tous les autres doivent être reliés à un joueur de ce groupe : quelqu'un relié à un compte absent du lobby
+        // pourrait être la pastille restante, on ne devine pas.
+        let pool_keys: HashSet<&str> = pool.iter().map(|p| p.key.as_str()).collect();
+        let others_in_pool = self.members.iter().filter(|m| self.dpm.links.get(&m.id).is_some_and(|l| pool_keys.contains(link_key(l).as_str()))).count();
+        if green_unlinked.len() == 1 && voice_unlinked.len() == 1 && pool.len() == self.members.len() && others_in_pool + 1 == self.members.len() {
             let p = green_unlinked[0].clone();
-            self.dpm_link(&voice_unlinked[0], &p, "élimination");
+            self.dpm_link(&voice_unlinked[0], &p, "élimination", false);
         }
 
         // 3. Pseudos qui se ressemblent nettement.
@@ -322,7 +353,7 @@ impl Inner {
             scored.sort_by(|a, b| b.1.total_cmp(&a.1));
             if !scored.is_empty() && scored[0].1 >= 0.85 && (scored.len() == 1 || scored[0].1 - scored[1].1 >= 0.15) {
                 let p = scored[0].0.clone();
-                self.dpm_link(&id, &p, "pseudo");
+                self.dpm_link(&id, &p, "pseudo", false);
             }
         }
     }
@@ -432,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn forgotten_link_is_not_recreated_until_next_lobby() {
+    fn forgotten_link_is_not_recreated_in_later_lobbies() {
         let mut i = inner();
         i.upsert_member(member("20001", "Caillou"));
         i.dpm_update(&lobby("m1", &[("Caillou", "red", false)]));
@@ -441,7 +472,65 @@ mod tests {
         i.dpm_update(&lobby("m1", &[("Caillou", "red", false)]));
         assert!(!i.dpm.links.contains_key("20001"));
         i.dpm_update(&lobby("m2", &[("Caillou", "red", false)]));
-        assert!(i.dpm.links.contains_key("20001"), "nouveau lobby : on peut relier à nouveau");
+        assert!(!i.dpm.links.contains_key("20001"), "nouveau lobby : le refus est gardé");
+    }
+
+    #[test]
+    fn saved_link_is_never_overwritten_automatically() {
+        let mut i = inner();
+        // Lien enregistré vers un compte absent de ce lobby (autre compte, smurf…).
+        i.dpm.links.insert("20001".into(), crate::settings::RiotLink { name: "MainAccount".into(), tag: "EUW".into() });
+        i.upsert_member(member("20001", "Caillou"));
+        i.dpm_update(&lobby("m1", &[("Caillou", "red", true)]));
+        assert_eq!(i.dpm.links["20001"].name, "MainAccount", "ni par pseudo ni par élimination");
+        // Un joueur League déjà relié à quelqu'un d'autre ne lui est pas pris.
+        i.dpm.links.insert("20002".into(), crate::settings::RiotLink { name: "Zorro".into(), tag: "EUW".into() });
+        i.upsert_member(member("20003", "Zorro"));
+        i.dpm_update(&lobby("m1", &[("Caillou", "red", true), ("Zorro", "red", true)]));
+        assert!(!i.dpm.links.contains_key("20003"));
+        assert_eq!(i.dpm.links["20002"].name, "Zorro");
+    }
+
+    #[test]
+    fn arrival_can_fix_a_saved_link() {
+        let mut i = inner();
+        i.channel = Some(crate::state::Channel { id: "1".into(), name: "Blue".into(), guild_id: None });
+        // Lien enregistré vers un autre compte (absent de ce lobby) ; ce soir il joue sur « Smurf ».
+        i.dpm.links.insert("20001".into(), crate::settings::RiotLink { name: "MainAccount".into(), tag: "EUW".into() });
+        // Et un ancien lien d'une personne absente du vocal vers « Smurf ».
+        i.dpm.links.insert("29999".into(), crate::settings::RiotLink { name: "Smurf".into(), tag: "EUW".into() });
+        i.dpm_update(&lobby("m1", &[("Smurf", "blue", false)]));
+        i.upsert_member(member("20001", "Caillou"));
+        i.dpm_join("20001");
+        i.dpm_update(&lobby("m1", &[("Smurf", "blue", true)]));
+        assert_eq!(i.dpm.links["20001"].name, "Smurf", "une vraie arrivée corrige le lien");
+        assert!(!i.dpm.links.contains_key("29999"), "le joueur League ne va qu'avec une personne");
+    }
+
+    #[test]
+    fn arrival_does_not_steal_a_settled_link() {
+        let mut i = inner();
+        i.channel = Some(crate::state::Channel { id: "1".into(), name: "Blue".into(), guild_id: None });
+        i.dpm.links.insert("20001".into(), crate::settings::RiotLink { name: "Jungler".into(), tag: "EUW".into() });
+        i.upsert_member(member("20001", "Kingbichoco"));
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", false)]));
+        i.upsert_member(member("20002", "Autre"));
+        i.dpm_join("20002");
+        i.dpm_update(&lobby("m1", &[("Jungler", "blue", true)]));
+        assert_eq!(i.dpm.links["20001"].name, "Jungler", "lien confirmé dans ce vocal : gardé");
+        assert!(!i.dpm.links.contains_key("20002"));
+    }
+
+    #[test]
+    fn repeated_posts_do_not_grow_events() {
+        let mut i = inner();
+        i.dpm_update(&lobby("m1", &[("Xyzzy", "blue", false)]));
+        for n in 0..200 {
+            i.dpm_update(&lobby("m1", &[("Xyzzy", "blue", n % 2 == 0)]));
+            i.dpm_join("20001");
+        }
+        assert!(i.dpm.greens.len() <= 1);
+        assert!(i.dpm.joins.len() <= 1);
     }
 }
 
@@ -477,6 +566,22 @@ fn server_lobby(v: &Value) -> Value {
     json!({ "matchId": v.get("matchId"), "state": v.get("state"), "you": { "side": v.get("side") }, "players": players })
 }
 
+/// Corps d'une réponse HTTP, lu morceau par morceau et abandonné dès qu'il dépasse `max` octets
+/// (sans tout télécharger avant de vérifier).
+pub async fn read_capped(mut r: reqwest::Response, max: usize) -> Option<Vec<u8>> {
+    if r.content_length().is_some_and(|n| n > max as u64) {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = r.chunk().await.ok()? {
+        if body.len() + chunk.len() > max {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(body)
+}
+
 /// Lit le lobby sur le serveur de l'extension DPM toutes les 3 secondes, tant qu'un jeton est réglé.
 pub async fn server_loop(app: std::sync::Arc<crate::state::App>) {
     use std::time::Duration;
@@ -507,7 +612,8 @@ pub async fn server_loop(app: std::sync::Arc<crate::state::App>) {
             continue;
         };
         let code = r.status().as_u16();
-        let body: Value = r.json().await.unwrap_or(Value::Null);
+        // Réponse distante : taille limitée (comme les requêtes locales), le reste est ignoré.
+        let body: Value = read_capped(r, 2_000_000).await.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
         match code {
             200 => {
                 let updated = body.get("updatedAt").and_then(Value::as_str).unwrap_or("").to_string();

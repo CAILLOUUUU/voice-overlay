@@ -17,7 +17,9 @@ const OP_FRAME: i32 = 1;
 const OP_CLOSE: i32 = 2;
 const OP_PING: i32 = 3;
 const OP_PONG: i32 = 4;
-const MAX_FRAME: usize = 16_000_000;
+/// Taille maximale d'un message Discord. Un salon plein (99 personnes, ~2 Ko chacune) tient en ~200 Ko :
+/// 4 Mo laisse de la marge (salons de conférence) sans allouer 16 Mo sur une taille corrompue.
+const MAX_FRAME: usize = 4_000_000;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// AUTHORIZE attend que tu cliques dans Discord : il a droit à plus de temps.
 const AUTHORIZE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -242,7 +244,7 @@ fn closed_error(reason: Option<String>) -> Error {
 
 async fn exchange_token(app: &App, params: &[(&str, &str)]) -> Result<Value, Error> {
     let (id, secret) = {
-        let c = app.config.lock().unwrap();
+        let c = app.config.lock().unwrap_or_else(|e| e.into_inner());
         (c.client_id.clone(), c.client_secret.clone())
     };
     let mut form: Vec<(&str, &str)> = vec![("client_id", &id), ("client_secret", &secret)];
@@ -290,9 +292,20 @@ async fn authenticate(app: &App, rpc: &Rpc) -> Result<Value, Error> {
         }
     }
     app.update(|i| i.set_status("auth", Some(m("Une fenêtre s'est ouverte dans Discord : clique sur \"Autoriser\".", "A window opened in Discord: click \"Authorize\"."))));
-    let client_id = app.config.lock().unwrap().client_id.clone();
+    let client_id = app.config.lock().unwrap_or_else(|e| e.into_inner()).client_id.clone();
     let code = match rpc.request_t("AUTHORIZE", json!({ "client_id": client_id, "scopes": ["rpc", "identify"] }), None, AUTHORIZE_TIMEOUT).await {
-        Ok(v) => v.get("code").and_then(Value::as_str).unwrap_or("").to_string(),
+        Ok(v) => match v.get("code").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+            Some(c) => c.to_string(),
+            None => {
+                return Err(Error::blocked(
+                    "AUTHORIZE : réponse sans code",
+                    m(
+                        "Discord n'a pas renvoyé de code d'autorisation. Clique sur « Réessayer », puis sur « Autoriser » dans Discord.",
+                        "Discord did not return an authorization code. Click \"Try again\", then \"Authorize\" in Discord.",
+                    ),
+                ))
+            }
+        },
         Err(e) => {
             return Err(Error::blocked(
                 e.clone(),
@@ -303,7 +316,7 @@ async fn authenticate(app: &App, rpc: &Rpc) -> Result<Value, Error> {
             ))
         }
     };
-    let redirect = app.config.lock().unwrap().redirect_uri.clone();
+    let redirect = app.config.lock().unwrap_or_else(|e| e.into_inner()).redirect_uri.clone();
     let tok = exchange_token(app, &[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", &redirect)]).await?;
     rpc.request("AUTHENTICATE", access_token(&tok), None).await.map_err(Error::other)
 }
@@ -358,7 +371,8 @@ impl Session<'_> {
                 self.rpc.fire("UNSUBSCRIBE", json!({ "channel_id": old }), Some(evt));
             }
         }
-        self.current = channel_id.clone();
+        // `current` n'est mis qu'une fois le salon lu et suivi : après un échec, le même salon sera réessayé.
+        self.current = None;
         self.app.update(|i| i.reset_channel());
         let Some(id) = channel_id else {
             log::info!("Tu n'es dans aucun vocal.");
@@ -382,8 +396,15 @@ impl Session<'_> {
             i.members.len()
         });
         for evt in CHANNEL_EVENTS {
-            self.rpc.request("SUBSCRIBE", json!({ "channel_id": id }), Some(evt)).await?;
+            if let Err(e) = self.rpc.request("SUBSCRIBE", json!({ "channel_id": id }), Some(evt)).await {
+                // Abonnement incomplet : on défait ce qui a été fait pour repartir proprement au prochain essai.
+                for evt in CHANNEL_EVENTS {
+                    self.rpc.fire("UNSUBSCRIBE", json!({ "channel_id": id }), Some(evt));
+                }
+                return Err(e);
+            }
         }
+        self.current = Some(id);
         log::info!("Vocal suivi : {name} ({n} personne(s))");
         self.app.update(|i| i.broadcast());
         Ok(())
@@ -468,7 +489,7 @@ impl Session<'_> {
 
 /// Une connexion complète : se termine quand Discord se ferme ou qu'on demande de recommencer.
 async fn session(app: &Arc<App>) -> Result<(), Error> {
-    let client_id = app.config.lock().unwrap().client_id.clone();
+    let client_id = app.config.lock().unwrap_or_else(|e| e.into_inner()).client_id.clone();
     let (rpc, inc_tx, mut inc) = Rpc::connect(&client_id).await?;
     // Attente du READY (ou d'un refus) après la poignée de main.
     match tokio::time::timeout(REQUEST_TIMEOUT, inc.recv()).await {
@@ -527,7 +548,7 @@ async fn wait_closed(inc: &mut mpsc::UnboundedReceiver<Incoming>) -> Option<Stri
 pub async fn run(app: Arc<App>) {
     loop {
         app.restart_requested.store(false, Ordering::SeqCst);
-        if !app.config.lock().unwrap().has_credentials() {
+        if !app.config.lock().unwrap_or_else(|e| e.into_inner()).has_credentials() {
             app.update(|i| i.set_status("setup", Some(m("Identifiants Discord manquants : ouvre la page de réglages pour les saisir.", "Discord credentials missing: open the settings page to enter them."))));
             app.pause(3_600_000).await;
             continue;

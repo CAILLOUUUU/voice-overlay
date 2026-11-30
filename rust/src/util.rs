@@ -21,21 +21,70 @@ pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Contenu d'un fichier JSON : `Ok(None)` s'il n'existe pas (ou est vide), `Err` s'il est illisible.
+fn parse_json_file(p: &Path) -> Result<Option<serde_json::Value>, String> {
+    let s = match fs::read_to_string(p) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        // Pas de l'UTF-8 : le fichier est abîmé.
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Err(e.to_string()),
+        Err(e) => {
+            log::error!("Impossible de lire {} : {e}", p.display());
+            return Ok(None);
+        }
+    };
+    if s.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str(&s).map(Some).map_err(|e| e.to_string())
+}
+
+/// Lit un fichier JSON de l'appli (réglages, config, jeton).
+/// Fichier présent mais illisible : il est mis de côté (`nom.bad-AAAAMMJJ-HHMMSS.json`) avant que
+/// les valeurs par défaut ne soient réenregistrées par-dessus, pour ne rien perdre en silence.
 pub fn read_json(p: &Path) -> Option<serde_json::Value> {
-    let s = fs::read_to_string(p).ok()?;
-    serde_json::from_str(&s).ok()
+    match parse_json_file(p) {
+        Ok(v) => v,
+        Err(e) => {
+            quarantine(p, &e);
+            None
+        }
+    }
+}
+
+/// Comme `read_json`, mais sans déplacer le fichier (lecture ponctuelle pendant que l'appli tourne).
+pub fn read_json_quiet(p: &Path) -> Option<serde_json::Value> {
+    parse_json_file(p).ok().flatten()
+}
+
+fn quarantine(p: &Path, why: &str) {
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("fichier");
+    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("json");
+    let bad = p.with_file_name(format!("{stem}.bad-{}.{ext}", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    match fs::rename(p, &bad) {
+        Ok(()) => log::error!("{} est illisible ({why}) : mis de côté sous {}, valeurs par défaut utilisées.", p.display(), bad.display()),
+        Err(e) => log::error!("{} est illisible ({why}) et n'a pas pu être mis de côté : {e}", p.display()),
+    }
 }
 
 /// Écriture sûre : on écrit à côté puis on remplace d'un coup.
 /// Un plantage pendant l'écriture ne peut pas laisser un fichier à moitié écrit.
+/// Le fichier temporaire porte un numéro unique : deux écritures simultanées ne se marchent pas dessus.
 pub fn write_atomic(p: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
-    {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = p.with_extension(format!("{}-{n}.tmp", std::process::id()));
+    let r = (|| {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp, p)
+    })();
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    fs::rename(&tmp, p)
+    r
 }
 
 pub fn write_json_atomic(p: &Path, v: &impl Serialize) -> std::io::Result<()> {
@@ -112,7 +161,11 @@ pub fn init_log(path: Option<PathBuf>) {
     let _ = log::set_logger(logger);
     log::set_max_level(if std::env::var_os("VO_DEBUG").is_some() { log::LevelFilter::Debug } else { log::LevelFilter::Info });
     if path.is_some() {
-        std::panic::set_hook(Box::new(|info| log::error!("{info}")));
+        // Plantage : message + pile d'appels dans le journal (le .exe n'a pas de console).
+        std::panic::set_hook(Box::new(|info| {
+            let bt = std::backtrace::Backtrace::force_capture();
+            log::error!("{info}\n{bt}");
+        }));
     }
 }
 
@@ -128,6 +181,45 @@ mod tests {
         write_atomic(&p, b"two").unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), "two");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "pas de fichier temporaire oublié");
+    }
+
+    #[test]
+    fn atomic_writes_in_parallel_do_not_collide() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        let handles: Vec<_> = (0..8)
+            .map(|t| {
+                let p = p.clone();
+                std::thread::spawn(move || {
+                    for k in 0..20 {
+                        write_atomic(&p, format!("{{\"t\":{t},\"k\":{k}}}").as_bytes()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert!(read_json(&p).is_some(), "fichier entier, jamais mélangé");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "pas de fichier temporaire oublié");
+    }
+
+    #[test]
+    fn invalid_json_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        assert_eq!(read_json(&p), None, "absent : rien à faire");
+        fs::write(&p, "{ \"lang\": \"fr\", ").unwrap();
+        assert_eq!(read_json_quiet(&p), None);
+        assert!(p.exists(), "la lecture discrète ne déplace rien");
+        assert_eq!(read_json(&p), None);
+        assert!(!p.exists());
+        let bad: Vec<String> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].starts_with("settings.bad-") && bad[0].ends_with(".json"), "{bad:?}");
+        assert_eq!(fs::read_to_string(dir.path().join(&bad[0])).unwrap(), "{ \"lang\": \"fr\", ");
+        fs::write(&p, "{\"lang\":\"en\"}").unwrap();
+        assert_eq!(read_json(&p).unwrap()["lang"], "en");
     }
 
     #[test]

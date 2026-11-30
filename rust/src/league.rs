@@ -190,6 +190,8 @@ struct Lock {
 }
 
 /// Où chercher le « lockfile » du client League.
+/// Tout son travail est bloquant (fichiers, liste des processus) : il tourne dans `spawn_blocking`.
+#[derive(Default)]
 struct Finder {
     from_process: Option<PathBuf>,
     /// Port et mot de passe lus directement dans la ligne de commande du client.
@@ -306,10 +308,7 @@ async fn local_get(http: &reqwest::Client, port: u16, path: &str, auth: Option<&
     if r.status() != 200 {
         return None;
     }
-    let body = r.bytes().await.ok()?;
-    if body.len() > 2_000_000 {
-        return None;
-    }
+    let body = crate::dpm::read_capped(r, 2_000_000).await?;
     serde_json::from_slice(&body).ok()
 }
 
@@ -331,6 +330,45 @@ struct Read {
 }
 
 impl Reader {
+    /// Cherche le lockfile hors de la boucle async : lectures de fichiers et liste des processus bloquent.
+    async fn lockfile(&mut self) -> Option<Lock> {
+        let mut finder = std::mem::take(&mut self.finder);
+        match tokio::task::spawn_blocking(move || {
+            let lock = finder.lockfile();
+            (finder, lock)
+        })
+        .await
+        {
+            Ok((finder, lock)) => {
+                self.finder = finder;
+                lock
+            }
+            // Tâche interrompue : on repart d'un Finder neuf (il se reconstruit tout seul).
+            Err(e) => {
+                log::warn!("Client League : recherche du lockfile interrompue ({e}).");
+                None
+            }
+        }
+    }
+
+    /// Riot ID d'un puuid, demandé au client. Seules les réponses avec un nom sont gardées en cache :
+    /// un échec (client occupé, délai dépassé) sera redemandé à la lecture suivante.
+    async fn name_of(&mut self, port: u16, pw: Option<&str>, puuid: &str) -> (String, String) {
+        if let Some(n) = self.names.get(puuid) {
+            return n.clone();
+        }
+        let path = format!("/lol-summoner/v2/summoners/puuid/{}", puuid.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', ""));
+        let Some(v) = local_get(&self.http, port, &path, pw).await else { return Default::default() };
+        let n = (first(&v, &["gameName", "displayName"]).to_string(), s(&v, "tagLine").to_string());
+        if !n.0.is_empty() {
+            if self.names.len() > 500 {
+                self.names.clear();
+            }
+            self.names.insert(puuid.to_string(), n.clone());
+        }
+        n
+    }
+
     /// Table des champions (nom interne -> id), demandée une seule fois au client.
     async fn load_ids(&mut self, lock: &Lock) {
         if !self.ids.is_empty() {
@@ -347,7 +385,7 @@ impl Reader {
         if let Some(live) = local_get(&self.http, 2999, "/liveclientdata/playerlist", None).await {
             if live.as_array().is_some_and(|a| !a.is_empty()) {
                 collect_players(&live, &mut players, 0);
-                let lock = self.finder.lockfile();
+                let lock = self.lockfile().await;
                 if let Some(l) = &lock {
                     self.load_ids(l).await;
                 }
@@ -357,7 +395,7 @@ impl Reader {
             }
         }
         // 2. Dans le client : salon de la partie, puis sélection des champions.
-        let Some(lock) = self.finder.lockfile() else { return Read { status: "off", me: None, players: vec![], picks: vec![], lcu: None } };
+        let Some(lock) = self.lockfile().await else { return Read { status: "off", me: None, players: vec![], picks: vec![], lcu: None } };
         let pw = Some(lock.password.as_str());
         let (lobby, session) = tokio::join!(
             local_get(&self.http, lock.port, "/lol-lobby/v2/lobby", pw),
@@ -381,28 +419,12 @@ impl Reader {
         }
         // Noms manquants : on les demande au client à partir du puuid.
         for p in players.iter_mut().filter(|p| p.name.is_empty() && !p.puuid.is_empty()) {
-            if !self.names.contains_key(&p.puuid) {
-                let path = format!("/lol-summoner/v2/summoners/puuid/{}", p.puuid.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', ""));
-                let v = local_get(&self.http, lock.port, &path, pw).await;
-                let n = v.map(|v| (first(&v, &["gameName", "displayName"]).to_string(), s(&v, "tagLine").to_string())).unwrap_or_default();
-                self.names.insert(p.puuid.clone(), n);
-            }
-            let (n, t) = self.names[&p.puuid].clone();
-            p.name = n;
-            p.tag = t;
+            (p.name, p.tag) = self.name_of(lock.port, pw, &p.puuid).await;
         }
         let mut picks = session.as_ref().map(select_picks).unwrap_or_default();
         // Sans poste donné par le jeu (partie perso), il faut le Riot ID pour retrouver le poste dans le lobby DPM.
         for p in picks.iter_mut().filter(|p| p.name.is_empty() && !p.puuid.is_empty()) {
-            if !self.names.contains_key(&p.puuid) {
-                let path = format!("/lol-summoner/v2/summoners/puuid/{}", p.puuid.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', ""));
-                let v = local_get(&self.http, lock.port, &path, pw).await;
-                let n = v.map(|v| (first(&v, &["gameName", "displayName"]).to_string(), s(&v, "tagLine").to_string())).unwrap_or_default();
-                self.names.insert(p.puuid.clone(), n);
-            }
-            let (n, t) = self.names[&p.puuid].clone();
-            p.name = n;
-            p.tag = t;
+            (p.name, p.tag) = self.name_of(lock.port, pw, &p.puuid).await;
         }
         if std::env::var_os("VO_DEBUG").is_some() {
             log::debug!("League : {players:?} {picks:?}");
@@ -427,15 +449,17 @@ fn dedupe(players: Vec<Player>) -> Vec<Player> {
 
 /// Une lecture à la fois : la suivante part 3 s après la fin de la précédente (jamais de chevauchement).
 pub async fn run(app: Arc<App>) {
-    let http = reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(Duration::from_millis(2500))
-        .no_proxy()
-        .build()
-        .expect("client HTTP");
+    let http = match reqwest::Client::builder().danger_accept_invalid_certs(true).timeout(Duration::from_millis(2500)).no_proxy().build() {
+        Ok(h) => h,
+        Err(e) => {
+            // Sans client HTTP, pas de lecture du client League : le reste de l'appli continue.
+            log::error!("Client League : impossible de créer le client HTTP ({e}), rôles League désactivés.");
+            return;
+        }
+    };
     let mut reader = Reader {
         http,
-        finder: Finder { from_process: None, from_args: None, checked_at: None, sys: sysinfo::System::new(), last_note: String::new(), recent_notes: vec![] },
+        finder: Finder::default(),
         names: HashMap::new(),
         ids: HashMap::new(),
     };
