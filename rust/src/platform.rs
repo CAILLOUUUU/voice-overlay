@@ -75,11 +75,14 @@ mod win {
 /// Windows : mutex nommé, tenu (jamais refermé) pendant toute la vie du processus.
 /// `Some(true)` : une autre instance de l'appli tourne déjà ; `None` : on ne sait pas (autres systèmes),
 /// on se fie alors au port seul.
-pub fn other_instance_running() -> Option<bool> {
+pub fn other_instance_running(port: u16) -> Option<bool> {
     #[cfg(windows)]
-    return win_sys::other_instance_running();
+    return win_sys::other_instance_running(port);
     #[cfg(not(windows))]
-    None
+    {
+        let _ = port;
+        None
+    }
 }
 
 /// Message d'erreur visible même sans fenêtre (boîte de dialogue Windows) ; ailleurs, journal seul.
@@ -119,8 +122,9 @@ mod win_sys {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    pub fn other_instance_running() -> Option<bool> {
-        let name = wide("Local\\VoiceOverlayCaillou".as_ref());
+    pub fn other_instance_running(port: u16) -> Option<bool> {
+        // Un mutex par port : le panneau de test (--dev) ou une 2e instance sur un autre port peuvent tourner à côté.
+        let name = wide(format!("Local\\VoiceOverlayCaillou-{port}").as_ref());
         // SAFETY : nom terminé par un zéro, pas d'attributs de sécurité ; la poignée n'est jamais refermée
         // (le mutex vit autant que le processus, Windows le libère à sa fin, même en cas de plantage).
         unsafe {

@@ -196,9 +196,9 @@ fn main() {
             platform::open_url(&format!("{base}/settings"));
         }
     };
-    // Windows : un mutex nommé dit si l'overlay tourne déjà, sans dépendre du port.
+    // Windows : un mutex nommé (un par port) dit si l'overlay tourne déjà.
     // Juste après une mise à jour, l'ancienne version le tient encore un instant : on ne le regarde pas.
-    let other = if args.after_update { None } else { platform::other_instance_running() };
+    let other = if args.after_update { None } else { platform::other_instance_running(port) };
     if other == Some(true) {
         log::info!("L'overlay tourne déjà : ouverture de ses réglages.");
         show_existing();
